@@ -64,24 +64,42 @@ export const RELAY_ANSWER_MS = 30_000;
 export const RELAY_STALL_MS = 30_000;
 
 /**
- * The slowest upload a request body is allowed for: 32 KiB a second, 256
- * kbit/s, the far end of a weak mobile connection. fetch cannot say how much
- * of a body has gone, so a body's time to answer starts only once it could
- * have gone at that rate: a 20 MiB picture gets about 11 minutes.
+ * The relay's rule for a body coming in (uploadDeadlineMs in the relay's
+ * chunks.js): all of it within a minute and a second more for every 64 KiB
+ * it is long, so 64 KiB a second (512 kbit/s) is the slowest a large upload
+ * may average; past that the relay answers 400 "wrong length". fetch cannot
+ * say how much of a body has gone, so a request with a body is given exactly
+ * that long and then counts as not sent, like any other that timed out: a
+ * 21 MiB picture gets about 6 minutes.
  */
-export const RELAY_SLOW_UPLOAD = 32 * 1024;
+export const RELAY_UPLOAD_BASE_MS = 60_000;
+export const RELAY_SLOW_UPLOAD = 64 * 1024;
 
 /** The time the relay has to answer a request carrying [bytes] of body. */
 export function relayAnswerMs(bytes = 0) {
-  return RELAY_ANSWER_MS + Math.ceil(bytes / RELAY_SLOW_UPLOAD) * 1000;
+  if (!(bytes > 0)) return RELAY_ANSWER_MS;
+  return RELAY_UPLOAD_BASE_MS + Math.ceil(bytes / RELAY_SLOW_UPLOAD) * 1000;
 }
+
+// Nor may a body be of any length: one that went on and on would fill the
+// tab's memory, however steadily it came. The largest the relay keeps is a
+// capture or feed entry, 21 MiB (MAX_ITEM_BYTES in worker/feedback/src/relay.js),
+// and a part of the library sent at pairing is at most 14 MiB; everything
+// else it says is a little json.
+
+/** The most bytes a sealed body from the relay may be: room above its 21 MiB. */
+export const RELAY_BODY_MAX = 26 * 1024 * 1024;
+
+/** The most bytes a json answer from the relay may be: a full page of the feed is about 30 KB. */
+export const RELAY_JSON_MAX = 1024 * 1024;
 
 /**
  * [url] fetched with [init], and its whole body: { response, bytes }. Throws
- * when there is no answer within [answerMs] or the body stops for [stallMs],
- * and the request is dropped. [request] is fetch, or a stand-in for tests.
+ * when there is no answer within [answerMs], the body stops for [stallMs], or
+ * it says or runs past [maxBytes], and the request is dropped. [request] is
+ * fetch, or a stand-in for tests.
  */
-export async function fetchWithin(url, init, { answerMs, stallMs }, request = (...args) => fetch(...args)) {
+export async function fetchWithin(url, init, { answerMs, stallMs, maxBytes = RELAY_BODY_MAX }, request = (...args) => fetch(...args)) {
   const controller = new AbortController();
   // Each wait is raced against its own timer, so a stalled stream ends it
   // whether or not the stream itself notices the abort.
@@ -99,7 +117,21 @@ export async function fetchWithin(url, init, { answerMs, stallMs }, request = (.
     });
   });
   const response = await within(request(url, { ...init, signal: controller.signal }), answerMs);
-  if (!response.body) return { response, bytes: new Uint8Array(await within(response.arrayBuffer(), stallMs)) };
+  const tooLong = () => {
+    controller.abort();
+    return new Error("too large");
+  };
+  // Said to be too long: not read at all.
+  const declared = Number(response.headers?.get?.("content-length") ?? NaN);
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    response.body?.cancel().catch(() => {});
+    throw tooLong();
+  }
+  if (!response.body) {
+    const bytes = new Uint8Array(await within(response.arrayBuffer(), stallMs));
+    if (bytes.length > maxBytes) throw tooLong();
+    return { response, bytes };
+  }
   const reader = response.body.getReader();
   const pieces = [];
   let length = 0;
@@ -107,8 +139,10 @@ export async function fetchWithin(url, init, { answerMs, stallMs }, request = (.
     for (;;) {
       const { done, value } = await within(reader.read(), stallMs);
       if (done) break;
-      pieces.push(value);
       length += value.length;
+      // Counted as it comes, whatever the header said.
+      if (length > maxBytes) throw tooLong();
+      pieces.push(value);
     }
   } catch (e) {
     reader.cancel().catch(() => {});
@@ -128,7 +162,7 @@ export async function fetchWithin(url, init, { answerMs, stallMs }, request = (.
  * request that timed out is "could not be reached", as one that never left;
  * nothing here asks again, so a capture is never sent twice on its own.
  */
-async function call(token, path, init = {}) {
+async function call(token, path, init = {}, maxBytes = RELAY_JSON_MAX) {
   let response;
   let bytes;
   try {
@@ -138,7 +172,9 @@ async function call(token, path, init = {}) {
       cache: "no-store",
       credentials: "omit",
       referrerPolicy: "no-referrer",
-    }, { answerMs: relayAnswerMs(init.body?.length ?? 0), stallMs: RELAY_STALL_MS }));
+      // The relay never sends anyone elsewhere, and the token is not followed there.
+      redirect: "error",
+    }, { answerMs: relayAnswerMs(init.body?.length ?? 0), stallMs: RELAY_STALL_MS, maxBytes }));
   } catch (e) {
     throw new RelayError("Captry's server could not be reached.", 0);
   }
@@ -230,7 +266,16 @@ export async function feedSince(token, after) {
 }
 
 export async function feedEntry(token, seq) {
-  return call(token, `/feed/${seq}`);
+  return call(token, `/feed/${seq}`, {}, RELAY_BODY_MAX);
+}
+
+/**
+ * The entries of a page of the feed, [page] as the relay listed it: never
+ * more than FEED_PAGE, so a relay listing millions cannot hold a look on
+ * them; past it, the next page carries on from the place reached.
+ */
+export function listedEntries(page) {
+  return Array.isArray(page?.entries) ? page.entries.slice(0, FEED_PAGE) : [];
 }
 
 /**
@@ -262,8 +307,21 @@ export function jittered(delay, r = Math.random()) {
   return Math.round(delay * (0.5 + r));
 }
 
-/** The wait before reconnecting, given the current one and how long the socket was open (0 if it never opened). */
-export function liveDelayAfter(delay, openFor) {
+/**
+ * The relay's close code for a socket it dropped because more than its
+ * share of pages had the mailbox open: the oldest goes. Coming straight back
+ * would only push out another, so a page told this waits LIVE_DISPLACED_MS
+ * and meanwhile looks at the feed on its own, as with no connection.
+ */
+export const LIVE_DISPLACED_CODE = 4000;
+export const LIVE_DISPLACED_MS = 10 * 60_000;
+
+/**
+ * The wait before reconnecting, given the current one, how long the socket
+ * was open (0 if it never opened) and the code it was closed with.
+ */
+export function liveDelayAfter(delay, openFor, code = 0) {
+  if (code === LIVE_DISPLACED_CODE) return LIVE_DISPLACED_MS;
   return openFor >= LIVE_STEADY_MS ? LIVE_FIRST_MS : delay;
 }
 
@@ -303,9 +361,9 @@ export function live(token, onMessage, onState = () => {}) {
         onMessage(JSON.parse(event.data));
       } catch (e) {}
     });
-    socket.addEventListener("close", () => {
+    socket.addEventListener("close", (event) => {
       clearInterval(ping);
-      delay = liveDelayAfter(delay, openedAt ? Date.now() - openedAt : 0);
+      delay = liveDelayAfter(delay, openedAt ? Date.now() - openedAt : 0, event?.code);
       openedAt = 0;
       onState(false);
       schedule();
@@ -315,6 +373,8 @@ export function live(token, onMessage, onState = () => {}) {
     if (stopped) return;
     clearTimeout(retry);
     retry = setTimeout(connect, jittered(delay));
+    // After the long wait of a displaced page, a failed try goes back to the
+    // usual steps, which are never more than a minute apart.
     delay = Math.min(delay * 2, 60_000);
   };
   connect();
@@ -354,11 +414,18 @@ export function pairRetryDelay(attempt) {
  * it is the network's daily limit, the relay is full, or [stopped] says the
  * pairing was cancelled; the DELETE at the end is never asked twice.
  */
-async function pairCall(code, path, init = {}, stopped = null) {
+async function pairCall(code, path, init = {}, stopped = null, maxBytes = RELAY_JSON_MAX) {
   for (let attempt = 0; ; attempt++) {
     let r;
     try {
-      r = await fetch(`${base()}/pair/${code}${path}`, { ...init, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
+      // Within the same times and sizes as the mailbox's requests: the answer
+      // is read whole here and handed on as a Response of those bytes.
+      const { response, bytes } = await fetchWithin(`${base()}/pair/${code}${path}`, {
+        ...init, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", redirect: "error",
+      }, { answerMs: relayAnswerMs(init.body?.length ?? 0), stallMs: RELAY_STALL_MS, maxBytes });
+      // A status that may carry no body is given none.
+      const empty = [204, 205, 304].includes(response.status);
+      r = new Response(empty ? null : bytes, { status: response.status });
     } catch (e) {
       throw new RelayError("Captry's server could not be reached.", 0);
     }
@@ -375,15 +442,22 @@ async function pairCall(code, path, init = {}, stopped = null) {
 
 const never = () => false;
 
-/** Opens a slot under the code. False when the code happens to be taken. */
-export async function pairOffer(code, pageKey, label, pageToken, stopped = never) {
-  const r = await pairCall(code, "/offer", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pageKey, label, pageToken }) }, stopped);
+/**
+ * Opens a slot under the code. False when the code happens to be taken.
+ * [answerHash]: the slot then takes only the answer that brings the value
+ * behind it (pairAnswerPass in pair.js).
+ */
+export async function pairOffer(code, pageKey, label, pageToken, answerHash, stopped = never) {
+  const r = await pairCall(code, "/offer", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pageKey, label, pageToken, answerHash }) }, stopped);
   if (r.status === 409) return false;
   if (!r.ok) throw new RelayError("Pairing could not start.", r.status);
   return true;
 }
 
-/** { phoneKey, sealedKey, label }, each null until the phone has sent it. */
+/**
+ * { phoneKey, sealedKey, sealedLabel }, each null until the phone has sent
+ * it, and outdated: a phone from before answered and was refused.
+ */
 export async function pairAnswer(code, stopped = never) {
   const r = await pairCall(code, "/answer", {}, stopped);
   if (!r.ok) throw new RelayError("Pairing stopped.", r.status);
@@ -402,12 +476,11 @@ export async function pairSnapshot(code, stopped = never) {
 }
 
 /**
- * Part [n] of the library. With [pageToken], the page's proof that the slot
- * is its own, as on the DELETE: a relay that does not ask for it ignores it,
- * and a later one may require it.
+ * Part [n] of the library, with [pageToken], the page's proof that the slot
+ * is its own, as on the DELETE: the relay serves parts to no one else.
  */
 export async function pairSnapshotPart(code, n, stopped = never, pageToken = null) {
-  const r = await pairCall(code, `/snapshot/${n}`, pageToken ? { headers: { authorization: `Bearer ${pageToken}` } } : {}, stopped);
+  const r = await pairCall(code, `/snapshot/${n}`, pageToken ? { headers: { authorization: `Bearer ${pageToken}` } } : {}, stopped, RELAY_BODY_MAX);
   if (r.status === 410) throw new RelayError(PART_GONE, 410);
   if (!r.ok) throw new RelayError("Part of your library did not arrive.", r.status);
   return new Uint8Array(await r.arrayBuffer());

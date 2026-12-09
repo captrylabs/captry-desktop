@@ -1,9 +1,11 @@
 # Checks every hour that captry.app/desktop serves exactly the newest release
-# published here. Every run is public under Actions. When the page fails to
-# match three times in a row it opens an issue, so a mismatch is on the record,
-# not just in an inbox; when the site matches again, that issue is closed. A run
-# that could not look at all (the site down, or refusing GitHub's machines)
-# fails without an issue, as that says nothing about the page; but six hours of
+# published here. Every run is public under Actions. When the check fails three
+# times in a row and any of the three found a mismatch, it opens an issue (a
+# mismatch then a try that could not connect is still a mismatch), so it is on
+# the record, not just in an inbox; when the site matches again, that issue is
+# closed. Only issues this workflow opened are commented on or closed: one
+# anyone else opens under the same title is left alone. A run that could not
+# look at all (the site down, or refusing GitHub's machines) fails without an issue, as that says nothing about the page; but six hours of
 # failed runs in a row open one of their own, so no check going on is on the
 # record too.
 
@@ -40,7 +42,10 @@ jobs:
         shell: bash
         run: |
           # A network blip or a deploy still reaching every edge is not a mismatch:
-          # three tries, a minute apart.
+          # three tries, a minute apart. 1: the page does not match. 2: it could
+          # not be checked. A mismatch in any try counts, and its output is the
+          # one kept, so a later try that cannot connect does not hide it.
+          mismatch=false
           for attempt in 1 2 3; do
             set +e
             node verify.mjs > result.txt
@@ -51,10 +56,18 @@ jobs:
               echo "ok=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
+            if [ "$code" = 1 ]; then
+              mismatch=true
+              cp result.txt mismatch.txt
+            fi
             [ "$attempt" = 3 ] || sleep 60
           done
-          # 1: the page does not match. 2: it could not be checked.
-          if [ "$code" = 1 ]; then echo "ok=false" >> "$GITHUB_OUTPUT"; else echo "ok=unknown" >> "$GITHUB_OUTPUT"; fi
+          if [ "$mismatch" = true ]; then
+            cp mismatch.txt result.txt
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=unknown" >> "$GITHUB_OUTPUT"
+          fi
           exit 1
 
       - name: Open an issue on a mismatch
@@ -68,7 +81,7 @@ jobs:
           # result.txt quotes what the live site sent. With its backticks
           # swapped out it cannot close the code block and be read as the issue's own text.
           body=$(printf 'The hourly check failed three times in a row.\n\n```\n%s\n```\n\nRun: %s' "$(tr '`' "'" < result.txt)" "$RUN")
-          open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+          open=$(gh issue list --state open --search "in:title \"$title\" author:app/github-actions" --json number --jq '.[0].number')
           if [ -n "$open" ]; then
             gh issue comment "$open" --body "$body"
           else
@@ -87,7 +100,7 @@ jobs:
           [ "$failed" = 5 ] || exit 0
           title="captry.app/desktop could not be checked"
           body=$(printf 'The hourly check has not passed for six runs in a row.\n\n```\n%s\n```\n\nRun: %s' "$(tr '`' "'" < result.txt)" "$RUN")
-          open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+          open=$(gh issue list --state open --search "in:title \"$title\" author:app/github-actions" --json number --jq '.[0].number')
           if [ -n "$open" ]; then
             gh issue comment "$open" --body "$body"
           else
@@ -102,7 +115,7 @@ jobs:
         shell: bash
         run: |
           for title in "captry.app/desktop does not match a published release" "captry.app/desktop could not be checked"; do
-            open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+            open=$(gh issue list --state open --search "in:title \"$title\" author:app/github-actions" --json number --jq '.[0].number')
             if [ -n "$open" ]; then
               gh issue close "$open" --comment "The check passes again: $RUN"
             fi

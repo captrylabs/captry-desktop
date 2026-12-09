@@ -10,7 +10,7 @@
 // DOM in it, and keeping in step with the phone in sync.js, likewise. This
 // file is only the page.
 
-import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64 } from "./library-format.js?v=88";
+import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64 } from "./library-format.js?v=89";
 import {
   FILTERS,
   RANGES,
@@ -19,6 +19,7 @@ import {
   sources,
   query,
   titleOf,
+  markdownLink,
   fileNameOf,
   typeName,
   sourceLabel,
@@ -30,15 +31,16 @@ import {
   describeRule,
   searchWords,
   own,
-} from "./library.js?v=88";
-import * as lines from "./list-lines.js?v=88";
-import * as markup from "./note-markup.js?v=88";
-import { noteEditor } from "./note-editor.js?v=88";
-import * as store from "./store.js?v=88";
-import * as relay from "./relay.js?v=88";
-import * as pair from "./pair.js?v=88";
-import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=88";
-import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=88";
+  forgetParsed,
+} from "./library.js?v=89";
+import * as lines from "./list-lines.js?v=89";
+import * as markup from "./note-markup.js?v=89";
+import { noteEditor } from "./note-editor.js?v=89";
+import * as store from "./store.js?v=89";
+import * as relay from "./relay.js?v=89";
+import * as pair from "./pair.js?v=89";
+import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=89";
+import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=89";
 
 const PAGE = 150;
 /** The longest note the phone takes from here (DesktopChanges.MAX_TEXT). */
@@ -363,16 +365,18 @@ async function startPairing() {
   const stopped = () => session.cancelled;
   try {
     const keys = await pair.pairKeys();
+    // Only on this screen: the relay is never told it, only the hash of a
+    // value worked out from it, which the phone that scans it answers with.
+    const scanSecret = pair.newPairSecret();
     let code;
     for (let i = 0; i < 5; i++) {
       code = pair.newPairCode();
-      if (await relay.pairOffer(code, keys.publicKey, pair.browserLabel(), session.pageToken, stopped)) break;
+      const { hash } = await pair.pairAnswerPass(code, scanSecret);
+      if (await relay.pairOffer(code, keys.publicKey, pair.browserLabel(), session.pageToken, hash, stopped)) break;
       code = null;
     }
     if (!code) throw new Error("no code");
     session.code = code;
-    // Only on this screen: the relay is never told it.
-    const scanSecret = pair.newPairSecret();
     showPairCode(code, scanSecret);
     pairEl.status.textContent = "Waiting for your phone…";
 
@@ -390,6 +394,8 @@ async function startPairing() {
       // Every 3 seconds: the relay counts these, with the phone's, per network.
       await sleep(3000);
       const answer = await relay.pairAnswer(code, stopped);
+      // A phone from before scanned and was turned away; the code stays open for it once updated.
+      if (answer.outdated === true && !answer.phoneKey && !secret) pairEl.status.textContent = "Update Captry on your phone, then scan again.";
       if (answer.phoneKey && !secret) {
         const { phoneKey, proof } = pair.splitAnswer(answer.phoneKey);
         stopPairCountdown();
@@ -406,7 +412,8 @@ async function startPairing() {
       if (answer.sealedKey && secret) {
         raw = await pair.openPairedKey(secret.key, answer.sealedKey);
         if (!raw) throw new relay.RelayError("Pairing did not complete. Start again.", 0);
-        phoneLabel = friendlyPhone(answer.label) || phoneLabel;
+        // Only the name the phone sealed: the plain one is the relay's to change.
+        phoneLabel = friendlyPhone(await pair.openPhoneName(secret.key, answer.sealedLabel)) || phoneLabel;
       }
     }
     // The desktop key alone (a phone from before computer keys), or with this
@@ -459,7 +466,8 @@ async function startPairing() {
           for (const f of change.files ?? []) {
             if (!f.file || !f.data) continue;
             const bytes = fromBase64(f.data);
-            feedFiles.set(f.file, new Blob([bytes], { type: "image/jpeg" }));
+            const meta = (capture.files ?? []).find((item) => item.file === f.file);
+            feedFiles.set(f.file, new Blob([bytes], { type: safeMime(meta?.mimeType) }));
             if (f.thumb) thumbOnly.add(f.file);
           }
         }
@@ -628,7 +636,9 @@ function showOpened(previous) {
   Object.assign(state, { query: "", filter: "ALL", range: "ANY", source: "", selectedId: null });
   el.search.value = "";
   const fromHash = viewFromHash(location.hash);
-  state.view = fromHash && viewExists(fromHash) ? fromHash : { kind: "captures" };
+  const exists = !!fromHash && viewExists(fromHash);
+  hideNamedHash(fromHash, exists);
+  state.view = exists ? fromHash : { kind: "captures" };
 
   buildControls();
   renderNav();
@@ -707,6 +717,9 @@ function closeOpened() {
   el.viewDetail.textContent = "";
   el.viewDetail.hidden = true;
   Object.assign(state, { view: { kind: "captures" }, query: "", source: "", selectedId: null });
+  // Nor in what was kept to draw the list again: notes as drawn, and the last search.
+  noteFlat.cache?.clear();
+  forgetParsed();
 }
 
 /** The phone reset its key, or removed this computer: forget this computer's copy and offer pairing. */
@@ -906,7 +919,12 @@ function takeArrived() {
   if (!arrived || !opened?.key) return;
   const text = arrived;
   arrived = null;
-  openCompose({ text });
+  // Any page can link here with words in it, so they are never added to a
+  // kept draft unsaid; and nothing goes to the phone without Send.
+  const draft = !!el.composeText.value.trim() || !!composeImage;
+  openCompose({ text }).then(() => {
+    if (draft && el.compose.open) toast("Shared text added to your draft.");
+  });
 }
 
 // --- paste, drop and N ------------------------------------------------------------------------
@@ -1226,7 +1244,11 @@ async function restoreDraft() {
       setComposeImage({ mimeType: d.image.mimeType, bytes: raw, blob: new Blob([raw], { type: safeMime(d.image.mimeType) }) });
     }
     composeCollections = Array.isArray(d.collections) ? d.collections : [];
-    for (const [k, on] of Object.entries(d.toggles ?? {})) el[k]?.setAttribute("aria-pressed", String(!!on));
+    for (const k of ["composeRemind", "composePin", "composePrivate", "composeMore"]) {
+      if (d.toggles && Object.hasOwn(d.toggles, k)) {
+        el[k]?.setAttribute("aria-pressed", String(!!d.toggles[k]));
+      }
+    }
     el.composeRemindAt.value = d.remindAt ?? "";
     el.composeRepeat.value = d.repeat ?? "";
     el.composeTitleInput.value = d.title ?? "";
@@ -1287,7 +1309,11 @@ async function takeImage(file) {
     toast("That image is too large to send. The limit is 20 MB.");
     return;
   }
-  setComposeImage({ mimeType: file.type || "image/jpeg", bytes: new Uint8Array(await file.arrayBuffer()), blob: file });
+  const mimeType = file.type || "image/jpeg";
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  // The page holds the bytes under a picture's type or none, never the file
+  // as it came: an SVG or a page dropped in would open as one from here.
+  setComposeImage({ mimeType, bytes, blob: new Blob([bytes], { type: safeMime(mimeType) }) });
 }
 
 function setComposeImage(image) {
@@ -1975,7 +2001,7 @@ function captureItems(c, { menu = false } = {}) {
       { tool: true, label: "Remind", icon: "bell", run: () => openReminder(c) },
     );
   }
-  if (c.sourceUrl) items.push({ tool: true, label: "Open source", short: "Open", icon: "external", key: "O", href: c.sourceUrl, run: () => window.open(c.sourceUrl, "_blank", "noopener") });
+  if (c.sourceUrl) items.push({ tool: true, label: "Open source", short: "Open", icon: "external", key: "O", href: c.sourceUrl, run: () => window.open(c.sourceUrl, "_blank", "noopener,noreferrer") });
   items.push(null);
   const inView = state.view.kind === "collection" && c.collections.find((m) => m.name.toLowerCase() === state.view.name.toLowerCase());
   if (editable(c) && inView && isChecklist(inView.name)) {
@@ -1986,8 +2012,8 @@ function captureItems(c, { menu = false } = {}) {
   const body = bodyText(c);
   if (body) items.push({ label: "Copy text", icon: "copy", key: "C", run: () => copyNow(body, "Copied the text") });
   items.push({ label: "Copy as Markdown", icon: "markdown", key: "M", run: () => copyNow(markdownOf(c), "Copied as Markdown") });
-  if (c.sourceUrl) items.push({ label: "Copy Markdown link", icon: "link", run: () => copyNow(`[${titleOf(c)}](${c.sourceUrl})`, "Copied the link") });
-  items.push({ label: "Search the web", icon: "search", run: () => window.open("https://www.google.com/search?q=" + encodeURIComponent(titleOf(c).slice(0, 200)), "_blank", "noopener") });
+  if (c.sourceUrl) items.push({ label: "Copy Markdown link", icon: "link", run: () => copyNow(markdownLink(titleOf(c), c.sourceUrl), "Copied the link") });
+  items.push({ label: "Search the web", icon: "search", run: () => window.open("https://www.google.com/search?q=" + encodeURIComponent(titleOf(c).slice(0, 200)), "_blank", "noopener,noreferrer") });
   if (editable(c)) items.push(null, { tool: true, label: "Trash", icon: "trash", key: DELETE_KEY, danger: true, run: () => trashWithUndo([c]) });
   return items;
 }
@@ -2897,17 +2923,32 @@ function go(view) {
   showView(view);
 }
 
-// Not remembered, a collection's or a source's name stays out of the
-// browser's history: the address bar gets a number that only this tab can
-// turn back into the view, so Back still works and the history holds nothing.
+// A collection's or a source's name stays out of the browser's history, which
+// keeps every address after Unlink too and wherever the browser syncs it: the
+// address bar gets a number that only this tab can turn back into the view,
+// so Back still works and the history holds nothing. A reload or a bookmark
+// of one comes back to Captures.
 const privateViews = [];
+
+const NAMED_VIEWS = ["collection", "smart", "source"];
 
 function historyHash(view) {
   const hash = viewToHash(view);
-  if (!opened?.ephemeral || !["collection", "smart", "source"].includes(view.kind)) return hash;
+  if (!NAMED_VIEWS.includes(view.kind)) return hash;
   let i = privateViews.findIndex((v) => sameView(v, view));
   if (i < 0) i = privateViews.push(view) - 1;
   return `#view/${i}`;
+}
+
+/**
+ * An address from before, or typed, that names a view ([view], read from
+ * location.hash) is read, then put back as the number, or as no view when
+ * the library has none of that name ([exists] false): the name is not left
+ * in the address bar to be kept again.
+ */
+function hideNamedHash(view, exists) {
+  if (!view || !NAMED_VIEWS.includes(view.kind) || location.hash.startsWith("#view/")) return;
+  history.replaceState(null, "", location.pathname + location.search + (exists ? historyHash(view) : ""));
 }
 
 function viewFromHash(hash) {
@@ -2928,7 +2969,9 @@ function showView(view) {
 window.addEventListener("hashchange", () => {
   if (!opened) return;
   const view = viewFromHash(location.hash);
-  if (view && viewExists(view) && !sameView(view, state.view)) showView(view);
+  const exists = !!view && viewExists(view);
+  hideNamedHash(view, exists);
+  if (exists && !sameView(view, state.view)) showView(view);
 });
 
 // --- the list --------------------------------------------------------------
@@ -3482,7 +3525,7 @@ function shortcut(event) {
       copyNow(list.map(markdownOf).join("\n\n---\n\n"), list.length > 1 ? `Copied ${list.length} as Markdown` : "Copied as Markdown");
       return true;
     case "o":
-      if (open?.sourceUrl) window.open(open.sourceUrl, "_blank", "noopener");
+      if (open?.sourceUrl) window.open(open.sourceUrl, "_blank", "noopener,noreferrer");
       return !!open?.sourceUrl;
     case " ": {
       const button = el.detail.querySelector(".player-play");
@@ -5324,16 +5367,6 @@ function viewLink(label, view) {
     event.preventDefault();
     go(view);
   });
-  return a;
-}
-
-function link(label, href, plain) {
-  const a = document.createElement("a");
-  a.href = href;
-  a.target = "_blank";
-  a.rel = "noopener noreferrer";
-  a.textContent = label;
-  if (!plain) a.className = "button";
   return a;
 }
 

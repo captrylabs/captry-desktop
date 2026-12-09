@@ -19,6 +19,21 @@
 // that swapped in keys of its own cannot open it, or make a proof the page
 // takes, without the secret.
 //
+// So that knowing the code is not enough to answer in the phone's place, the
+// page offers the relay a hash of a value only the QR code gives, and the
+// relay takes the answer that brings the value itself:
+//
+//   pass   = HKDF-SHA256(the secret, salt = none, info = "captry pair answer v1" | code, 32 bytes)
+//   offer  answerHash = base64url(SHA-256(pass));  answer  answerPass = base64url(pass)
+//
+// The secret is the key material there and the salt above, with no key
+// between them, so the relay, which sees pass, learns nothing toward the key
+// or the proof.
+//
+// The phone's name for this page comes sealed with the same key, so the relay
+// cannot choose it: sealedLabel = nonce | AES-GCM(key, name as UTF-8,
+// aad = "CPTRYPN1"). One that does not open is no name.
+//
 // The code alone was once enough, typed into the phone with six digits to
 // compare on both screens. That went: the relay knows the code, and with
 // nothing committing either side to its key before the digits showed, a
@@ -78,6 +93,41 @@ export async function pairScanSecret(privateKey, peerKeyB64, code, secret, pageK
   const proof = b64(okm.subarray(32, 48));
   okm.fill(0);
   return { key, proof };
+}
+
+const b64url = (bytes) => b64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+/** { pass, hash }, base64url: what the phone answers with, and what the page offers the relay to check it by. */
+export async function pairAnswerPass(code, secret) {
+  const ikm = await crypto.subtle.importKey("raw", enc.encode(secret), "HKDF", false, ["deriveBits"]);
+  const pass = new Uint8Array(await crypto.subtle.deriveBits(
+    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: enc.encode(`captry pair answer v1${code}`) }, ikm, 32 * 8));
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", pass));
+  return { pass: b64url(pass), hash: b64url(hash) };
+}
+
+const NAME_AAD = enc.encode("CPTRYPN1");
+
+/** The phone's name, sealed as the phone seals it ([nonce] for tests). */
+export async function sealPhoneName(key, name, nonce = crypto.getRandomValues(new Uint8Array(12))) {
+  const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: NAME_AAD, tagLength: 128 }, key, enc.encode(name)));
+  const out = new Uint8Array(12 + sealed.length);
+  out.set(nonce, 0);
+  out.set(sealed, 12);
+  return b64(out);
+}
+
+/** The name the phone sealed with the pairing [key], or "" when there is none or it does not open. */
+export async function openPhoneName(key, sealedB64) {
+  try {
+    if (typeof sealedB64 !== "string") return "";
+    const bytes = unb64(sealedB64);
+    if (bytes.length < 12 + 16) return "";
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(0, 12), additionalData: NAME_AAD, tagLength: 128 }, key, bytes.subarray(12));
+    return new TextDecoder("utf-8", { fatal: true }).decode(plain);
+  } catch (e) {
+    return "";
+  }
 }
 
 /** The phone's answer: its key, then the proof after a ".". */
@@ -196,7 +246,7 @@ export function browserLabel() {
 export const PHONE_NAME_MAX = 40;
 
 /**
- * The phone's name as the relay passed it on, as it may be shown: text only,
+ * The phone's name as it opened (openPhoneName), as it may be shown: text only,
  * control and formatting characters and line breaks made spaces, spaces run
  * together, and no longer than PHONE_NAME_MAX. "" for anything that is not
  * text, so the page says "your phone" as it does when there is no name.

@@ -13,7 +13,7 @@
 // Every call is wrapped: a private window or blocked storage means the page
 // forgets, not that it breaks.
 
-import { keepsNewer } from "./pair.js?v=88";
+import { keepsNewer } from "./pair.js?v=89";
 
 const DB = "captry-desktop";
 // 3 since computer keys: a tab still running the page from before cannot
@@ -36,7 +36,13 @@ function open() {
       if (!db.objectStoreNames.contains(LIBRARY)) db.createObjectStore(LIBRARY);
       if (!db.objectStoreNames.contains(IMAGES)) db.createObjectStore(IMAGES, { keyPath: "name" }).createIndex("savedAt", "savedAt");
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      // Each use closes it anyway; a later version of the page opening it
+      // meanwhile is not kept waiting (blocked) for the rest of that use.
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     request.onerror = () => reject(request.error);
   });
 }

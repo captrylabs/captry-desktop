@@ -208,6 +208,13 @@ export function haystack(c) {
  */
 let parsedFor = null;
 let parsed = null;
+
+/** Drops the search kept, with the library it was typed for. */
+export function forgetParsed() {
+  parsedFor = null;
+  parsed = null;
+}
+
 export function parseQuery(query) {
   if (query === parsedFor) return parsed;
   const out = { words: [], not: [], types: [], ins: [], froms: [], pinned: false };
@@ -421,6 +428,17 @@ export function titleOf(c) {
   if (first) return first.length > 80 ? first.slice(0, 77) + "…" : first;
   if (c.sourceUrl) return c.sourceHost ?? c.sourceUrl;
   return typeName(c.type) || "Capture";
+}
+
+/**
+ * A Markdown link: [title](url). In the title a backslash and either bracket
+ * are escaped; in the address the parentheses are percent-encoded, which
+ * encodeURIComponent does not do.
+ */
+export function markdownLink(title, url) {
+  const text = title.replace(/[\\\[\]]/g, "\\$&");
+  const href = url.replace(/[()]/g, (ch) => ({ "(": "%28", ")": "%29" })[ch]);
+  return `[${text}](${href})`;
 }
 
 /**

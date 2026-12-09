@@ -14,14 +14,20 @@
 # between it and the phone. Nothing unsealed leaves the browser, and this
 # header is what holds the page to that, not the code. A page that opened
 # this one (the bookmark button runs on any site) keeps no handle on it, so
-# it cannot later send the tab somewhere else.
+# it cannot later send the tab somewhere else. A site opened from the page is
+# not told that the visitor came from it.
 /desktop/*
   ! Content-Security-Policy
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'sha256-Q0N8d6Omd3Qef+5INmkcBRBL1zW1FsKaVROocHh+//M='; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; font-src 'self'; manifest-src 'self'; connect-src https://api.captry.app wss://api.captry.app; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'sha256-fnfWB5ROgiDHxZ9VDxe6w972awsUHhnsArlntuW6eYE='; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; font-src 'self'; manifest-src 'self'; connect-src https://api.captry.app wss://api.captry.app; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   ! X-Robots-Tag
   X-Robots-Tag: noindex
+  ! Referrer-Policy
+  Referrer-Policy: no-referrer
   Cross-Origin-Opener-Policy: same-origin
 
+# Pages adds a block's headers to those of /* rather than replacing them, so
+# without the "!" an asset would carry both Cache-Control values.
 /assets/*
+  ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
   X-Content-Type-Options: nosniff

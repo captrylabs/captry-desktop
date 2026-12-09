@@ -718,13 +718,22 @@ export function decodeManifest(root) {
   return { format, captures, smartCollections, exportedAt: Number(root?.exportedAt) || null };
 }
 
-/** The host of a link, without www., as the app's hostOf has it. */
+/**
+ * The host of a link, without www., as the app's hostOf has it: the one the
+ * browser would go to, so "https://a.example@b.example/" is b.example, never
+ * the name before the @, and nothing after a ? or # comes with it. A port
+ * the link names stays, as on the phone, so a smart collection's source
+ * matches. Null when it is not a link with a host.
+ */
 export function hostOf(url) {
   if (!url) return null;
-  const at = url.indexOf("://");
-  if (at < 0) return null;
-  const host = url.slice(at + 3).split("/")[0].replace(/^www\./, "");
-  return host || null;
+  let host;
+  try {
+    host = new URL(url).host;
+  } catch (e) {
+    return null;
+  }
+  return host.replace(/^www\./, "") || null;
 }
 
 /** An http or https address, or null: a link the page opens is never javascript: or file:. */

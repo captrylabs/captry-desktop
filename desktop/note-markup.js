@@ -984,6 +984,15 @@ const MARKUP = /[*_~]/g;
 const NUMBER = /^([-+\u2212]?)[ \t\n\u000b\f\r]?([$€£¥₹]?)[ \t\n\u000b\f\r]?([-+\u2212]?)(\d[\d.,']*|[.,]\d+)[ \t\n\u000b\f\r]?(%|[$€£¥₹]|[A-Za-z]{1,3})?$/;
 const MAX_DECIMALS = 6;
 const FAR = Number.MAX_SAFE_INTEGER;
+// What a range may cost. Each range is charged its area as clipped to the
+// table (rows from the first to the last row it reaches in the table, times
+// columns up to the widest row, the formula's own cell included), before any
+// cell is read: more than MAX_RANGE_CELLS in one range, or more than
+// MAX_TABLE_RANGE_CELLS over every range worked out for the table, is an
+// error. A column of 3,000 running sums (=sum(A1:An) on each row) is
+// 4.5 million and passes.
+export const MAX_RANGE_CELLS = 250_000;
+export const MAX_TABLE_RANGE_CELLS = 5_000_000;
 
 class FormulaError extends Error {}
 
@@ -1011,6 +1020,7 @@ class Sheet {
     this.visiting = new Set();
     // The formula being worked out at the top, left out of its own ranges.
     this.self = [-1, -1];
+    this.rangeReads = 0;
   }
 
   display(r, c) {
@@ -1077,6 +1087,10 @@ class Sheet {
     const rowTo = Math.min(Math.max(r1, r2), this.rows.length - 1);
     const colFrom = Math.max(Math.min(c1, c2), 0);
     const colTo = Math.min(Math.max(c1, c2), width - 1);
+    const area = rowTo < rowFrom || colTo < colFrom ? 0 : (rowTo - rowFrom + 1) * (colTo - colFrom + 1);
+    if (area > MAX_RANGE_CELLS) throw new FormulaError();
+    this.rangeReads += area;
+    if (this.rangeReads > MAX_TABLE_RANGE_CELLS) throw new FormulaError();
     for (let r = rowFrom; r <= rowTo; r++) {
       for (let c = colFrom; c <= colTo; c++) {
         if (r === this.self[0] && c === this.self[1]) continue;

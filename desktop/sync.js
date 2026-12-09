@@ -10,8 +10,8 @@
 import {
   decodeCapture, feedCounterAfter, feedSeqAfter, feedPlaceBack, snapshotSaysTook, toBase64,
   openMoveEnvelope, relayTokenFrom, importContentKey, sealInbox, sealChange,
-} from "./library-format.js?v=88";
-import * as relay from "./relay.js?v=88";
+} from "./library-format.js?v=89";
+import * as relay from "./relay.js?v=89";
 
 /** The feed as a library with no place in it yet starts. */
 const FEED_NONE = () => ({ seq: 0, since: 0, n: null, applied: 0, missing: false, short: true });
@@ -320,8 +320,10 @@ export function createSync(host) {
       let counted = false;
       pages: for (let pages = 1; ; pages++) {
         const before = feed.seq;
-        const page = await net.feedSince(target.relayToken, feed.seq);
+        const listed = await net.feedSince(target.relayToken, feed.seq);
         if (opened() !== target) return;
+        // No more entries than the relay puts in a page (relay.listedEntries).
+        const page = { ...listed, entries: relay.listedEntries(listed) };
         // The place is past the relay's last entry, which no honest answer
         // leads to: read what it holds again, from where it says it starts.
         // Once a look, so a relay that does it again cannot keep a look going;
@@ -360,11 +362,13 @@ export function createSync(host) {
           if (seq === null) continue;
           // The place moves past an entry only once it is dealt with for good:
           // applied, passed over on purpose, or gone from the relay.
-          // Written well before the library was made: already in it. With
-          // computer keys only a day before: the relay's clock and the
-          // phone's may disagree, and the counter refuses what the library
-          // holds, so a move is never passed over on the clock's word.
-          if (entry.createdAt < feed.since - (target.computer ? 24 * 60 * 60_000 : 5 * 60_000)) {
+          // Written well before the library was made: already in it. But the
+          // time is the relay's word, which it could set to pass over any
+          // entry for good, so a pairing with its own key and the phone's
+          // counter never goes by it: every entry is fetched, and the counter
+          // refuses what the library holds. After pairing that is at most the
+          // whole feed the relay keeps, 2,000 entries and 96 MiB, once.
+          if (!(target.computer && feed.n !== null) && entry.createdAt < feed.since - (target.computer ? 24 * 60 * 60_000 : 5 * 60_000)) {
             feed.seq = seq;
             continue;
           }
