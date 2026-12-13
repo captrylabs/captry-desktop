@@ -226,6 +226,17 @@ export function elsewhereFor(file, pages) {
 // The other pages, for releases that do not record them (88 and before).
 export const PAGES_BEFORE_RECORD = ["/", "/privacy/"];
 
+/**
+ * The name a release goes by: its number's tens and ones after "1.", so 92 is
+ * v1.9.2 and 105 is v1.10.5 (versionOf in web/desktop/library.js, which the
+ * page shows; this file stands alone in the public repository, so it is
+ * written again here, and test.mjs holds the two together).
+ */
+export function versionOf(release) {
+  const n = Number(release);
+  return `v1.${Math.floor(n / 10)}.${n % 10}`;
+}
+
 /** Whether releases.json lists each release once, newest first. */
 export function releasesInOrder(published) {
   return published.every((r, i) => Number.isInteger(r.release) && (i === 0 || published[i - 1].release > r.release));
@@ -282,21 +293,21 @@ async function main() {
   if (!releasesInOrder(published)) fail("releases.json does not list each release once, newest first");
   const newest = published[0];
   const localIndex = await readFile(new URL("index.html", dir));
-  if (sha("sha256", localIndex) === newest.index) pass(`the source here is release ${newest.release}`);
-  else fail(`the source here does not hash to release ${newest.release}`);
+  if (sha("sha256", localIndex) === newest.index) pass(`the source here is ${versionOf(newest.release)}`);
+  else fail(`the source here does not hash to ${versionOf(newest.release)}`);
   for (const [name, expected] of Object.entries(newest.files)) {
     const bytes = await readFile(new URL(name, dir)).catch(() => null);
-    if (!bytes || sha("sha256", bytes) !== expected) fail(`${name} here is not the one in release ${newest.release}`);
+    if (!bytes || sha("sha256", bytes) !== expected) fail(`${name} here is not the one in ${versionOf(newest.release)}`);
   }
   const headersFile = await readFile(new URL("../_headers", dir), "utf8").catch(() => null);
   const local = headersFile ? headersFor(headersFile) : null;
   if (newest.headers && local && JSON.stringify(local) !== JSON.stringify(newest.headers)) {
-    fail(`_headers here does not give the page the headers release ${newest.release} records`);
+    fail(`_headers here does not give the page the headers ${versionOf(newest.release)} records`);
   }
   if (newest.elsewhere && headersFile) {
     const record = newest.elsewhere["content-security-policy"];
     if ([...newest.elsewhere.pages, PROBE].some((at) => headersFor(headersFile, at)["content-security-policy"] !== record)) {
-      fail(`_headers here does not give the other pages the policy release ${newest.release} records`);
+      fail(`_headers here does not give the other pages the policy ${versionOf(newest.release)} records`);
     }
   }
 
@@ -337,9 +348,9 @@ async function main() {
   const hash = sha("sha256", page);
   const at = published.findIndex((r) => r.index === hash);
   const release = published[at];
-  if (at === 0) pass(`${origin}/desktop/ is release ${release.release} (${release.date}), the newest`);
-  else if (liveIsRight(published, at, Date.now())) pass(`${origin}/desktop/ is release ${release.release}; the newest, ${newest.release}, is not deployed yet`);
-  else if (release) fail(`${origin}/desktop/ is release ${release.release} (${release.date}), not the newest, ${newest.release} (sealed ${newest.sealed ?? newest.date})`);
+  if (at === 0) pass(`${origin}/desktop/ is ${versionOf(release.release)} (${release.date}), the newest`);
+  else if (liveIsRight(published, at, Date.now())) pass(`${origin}/desktop/ is ${versionOf(release.release)}; the newest, ${versionOf(newest.release)}, is not deployed yet`);
+  else if (release) fail(`${origin}/desktop/ is ${versionOf(release.release)} (${release.date}), not the newest, ${versionOf(newest.release)} (sealed ${newest.sealed ?? newest.date})`);
   else {
     fail(`${origin}/desktop/ has sha256 ${hash}, which is not a published release`);
     if (/__CF\$cv\$params|\/cdn-cgi\/challenge-platform\/|cloudflareinsights/.test(page.toString("utf8"))) {
@@ -352,9 +363,9 @@ async function main() {
   // here says what they are, and it is the newest release's.
   const wanted = release?.headers ?? (at === 0 ? local : null);
   if (!release) console.log("skip  the page's headers: the page is not a published release");
-  else if (!wanted) console.log(`skip  the page's headers: release ${release.release} recorded none${at === 0 ? ", and there is no _headers here" : ""}`);
+  else if (!wanted) console.log(`skip  the page's headers: ${versionOf(release.release)} recorded none${at === 0 ? ", and there is no _headers here" : ""}`);
   else {
-    if (!Object.hasOwn(wanted, "content-security-policy")) fail(`release ${release.release} sets no Content-Security-Policy for /desktop/`);
+    if (!Object.hasOwn(wanted, "content-security-policy")) fail(`${versionOf(release.release)} sets no Content-Security-Policy for /desktop/`);
     for (const [good, line] of compareHeaders(wanted, (name) => live.headers.get(name))) (good ? pass : fail)(line);
     for (const [, line] of strayHeaders(wanted, live.headers)) fail(`/desktop/: ${line}`);
   }

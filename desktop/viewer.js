@@ -10,7 +10,7 @@
 // DOM in it, and keeping in step with the phone in sync.js, likewise. This
 // file is only the page.
 
-import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, decodeScratch, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64, unknownChange, keepUnknown, keptFrom } from "./library-format.js?v=97";
+import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, decodeScratch, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64, unknownChange, keepUnknown, keptFrom } from "./library-format.js?v=98";
 import {
   FILTERS,
   RANGES,
@@ -38,15 +38,15 @@ import {
   scratchClearing,
   scratchTimeLeft,
   versionOf,
-} from "./library.js?v=97";
-import * as lines from "./list-lines.js?v=97";
-import * as markup from "./note-markup.js?v=97";
-import { noteEditor } from "./note-editor.js?v=97";
-import * as store from "./store.js?v=97";
-import * as relay from "./relay.js?v=97";
-import * as pair from "./pair.js?v=97";
-import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=97";
-import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=97";
+} from "./library.js?v=98";
+import * as lines from "./list-lines.js?v=98";
+import * as markup from "./note-markup.js?v=98";
+import { noteEditor } from "./note-editor.js?v=98";
+import * as store from "./store.js?v=98";
+import * as relay from "./relay.js?v=98";
+import * as pair from "./pair.js?v=98";
+import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=98";
+import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=98";
 
 const PAGE = 150;
 /** The longest note the phone takes from here (DesktopChanges.MAX_TEXT). */
@@ -3892,13 +3892,13 @@ async function copyNow(text, done) {
 
 /** Which release this is, from the page's own address; releases.json has its hash. */
 const RELEASE = new URL(import.meta.url).searchParams.get("v");
-// Shown beside the page's name as a version. The title keeps the plain
-// release number, which is what the public list goes by.
+// Shown beside the page's name as a version, the name releases.json lists
+// it by too.
 const versionLink = document.getElementById("version");
 if (versionLink && RELEASE) {
   versionLink.textContent = versionOf(RELEASE);
-  versionLink.title = `Check this page is a published release (release ${RELEASE})`;
-  versionLink.setAttribute("aria-label", `Version ${versionOf(RELEASE).slice(1)}, release ${RELEASE}`);
+  versionLink.title = `Check ${versionOf(RELEASE)} is a published version`;
+  versionLink.setAttribute("aria-label", `Version ${versionOf(RELEASE).slice(1)}`);
   versionLink.hidden = false;
 }
 
