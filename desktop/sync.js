@@ -9,9 +9,9 @@
 
 import {
   decodeCapture, decodeScratch, feedCounterAfter, feedSeqAfter, feedPlaceBack, snapshotSaysTook, toBase64,
-  openMoveEnvelope, relayTokenFrom, importContentKey, sealInbox, sealChange,
-} from "./library-format.js?v=96";
-import * as relay from "./relay.js?v=96";
+  openMoveEnvelope, relayTokenFrom, importContentKey, sealInbox, sealChange, unknownChange, keepUnknown, splitKept,
+} from "./library-format.js?v=97";
+import * as relay from "./relay.js?v=97";
 
 /** The feed as a library with no place in it yet starts. */
 const FEED_NONE = () => ({ seq: 0, since: 0, n: null, applied: 0, missing: false, short: true });
@@ -146,7 +146,10 @@ export function fromBase64(text) {
  *    pausedChanged(paused), changesLost, unpaired(relayToken),
  *    settleEdit(result), editsOver(capture), editsCollected(stillWaiting),
  *    forgetPictureUrl(name) and pictureArrived(name), and, if it likes,
- *    scratchArrived() once Scratch's lines have been replaced.
+ *    scratchArrived() once Scratch's lines have been replaced;
+ *  - knownOps, if it likes: the ops this page reads, as a Set, in place of
+ *    KNOWN_OPS (library-format.js); the tests stand in for an older release
+ *    with fewer.
  *
  * For a pairing with its own key (opened().computer) also:
  *  - net.send, and store's updatePlace, dropWrites, sealedRefs, getSealed
@@ -161,7 +164,10 @@ export function fromBase64(text) {
  *    removed(relayToken), when the phone removed this computer.
  */
 export function createSync(host) {
-  const { opened, net, store, openFeed, sealCache, openCache, sha256Hex, now, feedFiles, thumbOnly } = host;
+  const { opened, net, store, openFeed, sealCache, openCache, sha256Hex, now, feedFiles, thumbOnly, knownOps } = host;
+
+  /** How many changes this release does not know have been kept since the page started. */
+  let keptCount = 0;
 
   /** Captures sent from this page that the library does not show yet. */
   let sentItems = [];
@@ -470,6 +476,7 @@ export function createSync(host) {
           // An entry the page cannot apply (a change it does not read) is
           // passed over, said as lost, and never fetched again: read again
           // it would fail again, and hold back everything behind it.
+          const keptBefore = keptCount;
           try {
             changed += applyChanges(body.changes);
           } catch (e) {
@@ -477,6 +484,9 @@ export function createSync(host) {
             feed.missing = true;
             changed++;
           }
+          // A change kept for a later release is saved with the library, and
+          // nothing is drawn again or said for it.
+          if (keptCount !== keptBefore) counted = true;
           if (feed.n !== count.highest) {
             feed.n = count.highest;
             counted = true;
@@ -635,6 +645,14 @@ export function createSync(host) {
   function applyChanges(changes) {
     let n = 0;
     for (const change of changes) {
+      // An op this release does not know is kept with the library, in the
+      // order it came, for a later release that does (applyKept): the place
+      // in the feed moves on, and the entry is never read again.
+      if (unknownChange(change, knownOps)) {
+        opened().keptChanges = keepUnknown(opened().keptChanges ?? [], change);
+        keptCount++;
+        continue;
+      }
       if (change.op === "paused" || change.op === "resumed") {
         // Counted, so it is kept with the library and the page is drawn again.
         n += setPaused(change.op === "paused") ? 1 : 0;
@@ -706,6 +724,43 @@ export function createSync(host) {
         n++;
       }
     }
+    return n;
+  }
+
+  /**
+   * Applies the changes kept with the library open now (keptChanges) whose op
+   * this release reads, in the order kept, and keeps the rest. Called as a
+   * library is opened, before anything newer from the feed is applied; the
+   * place in the feed and its counter are left as they are, since these
+   * entries were dealt with when they were read. Returns how many changed
+   * anything.
+   *
+   * Applied later than the phone sent them, and possibly after newer changes
+   * of kinds the page already knew: a handler for a new op must be right when
+   * applied out of order with every other op. A change sent whole, like
+   * Scratch's list, is: a newer one kept after it is applied after it, and one
+   * from the feed comes after both. Applied here, not where it first came, so
+   * a new op is read in applyChanges even if a library sent at pairing
+   * carries it too.
+   */
+  function applyKept() {
+    const target = opened();
+    if (!target?.keptChanges?.length) return 0;
+    const { apply, keep } = splitKept(target.keptChanges, knownOps);
+    if (keep.length === target.keptChanges.length) return 0;
+    target.keptChanges = keep;
+    let n = 0;
+    for (const change of apply) {
+      // One that fails is passed over and said as lost, as an entry from the
+      // feed is, and does not hold back the others.
+      try {
+        n += applyChanges([change]);
+      } catch (e) {
+        console.warn("Captry: a change from the phone could not be applied", e);
+        feed.missing = true;
+      }
+    }
+    host.persistLibrary();
     return n;
   }
 
@@ -1067,6 +1122,7 @@ export function createSync(host) {
     syncFeed,
     deliveryLook,
     applyChanges,
+    applyKept,
     keepSent,
     settleSent,
     saveSent,

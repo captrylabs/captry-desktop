@@ -643,6 +643,109 @@ export function decodeScratch(lines) {
   return out;
 }
 
+// --- changes this release cannot read yet -----------------------------------------------
+//
+// The page's place in the feed moves past every entry, and the counter `n`
+// stops one being applied twice, so an entry is never read again. A change
+// whose op this release does not know is therefore kept with the library,
+// sealed with it, and applied by a later release that knows the op. Passed
+// over, it would be lost for good: a release that did not know "scratch" lost
+// the phone's Scratch list that way, and nothing said so.
+
+/**
+ * Every op this release reads, in the feed or in the library sent at pairing,
+ * those it reads and then leaves alone included ("claim", or "snapshot" in
+ * the feed). One list, so a test can stand in for an older release with fewer.
+ */
+export const KNOWN_OPS = Object.freeze([
+  "paused", "resumed", "result", "scratch", "took", "files", "delete", "upsert",
+  "claim", "moved", "unpaired", "snapshot",
+]);
+
+// Looked up in a Set, never on an object, so "__proto__" or "constructor" is
+// only a name this release does not know.
+const KNOWN = new Set(KNOWN_OPS);
+const NONE = new Set();
+
+/** At most this many changes are kept; past it, the oldest go. */
+export const KEPT_MAX_COUNT = 100;
+
+/**
+ * And at most this many characters of them, as JSON; past it, the oldest go.
+ * A Scratch list alone can be 1 MiB (DesktopScratch.MAX_BYTES), so the newest
+ * few lists sent whole still fit, while the library, sealed and written whole
+ * on every save, grows by no more than a few MiB.
+ */
+export const KEPT_MAX_CHARS = 4 * 1024 * 1024;
+
+/**
+ * Whether [change] is one to keep: an object whose `op` is a name this release
+ * ([known]) does not know. Anything else is read, or dropped, as it always was:
+ * a known op with the wrong fields is never kept.
+ */
+export function unknownChange(change, known = KNOWN) {
+  return !!change && typeof change === "object" && !Array.isArray(change)
+    && typeof change.op === "string" && change.op !== "" && !known.has(change.op);
+}
+
+/** [text] as a change worth keeping, or null. Only ever parsed as JSON: a kept change is data. */
+function keptChange(text) {
+  if (typeof text !== "string" || text.length > KEPT_MAX_CHARS) return null;
+  try {
+    const change = JSON.parse(text);
+    return unknownChange(change, NONE) ? change : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/** The newest of [texts] that fit both caps, oldest first. */
+function withinCaps(texts) {
+  let from = texts.length;
+  let total = 0;
+  while (from > 0 && texts.length - from < KEPT_MAX_COUNT && total + texts[from - 1].length <= KEPT_MAX_CHARS) {
+    total += texts[--from].length;
+  }
+  return texts.slice(from);
+}
+
+/**
+ * [kept] with [change] added last, kept as its JSON text. A change larger than
+ * the whole allowance on its own is not kept, and leaves the others as they are.
+ */
+export function keepUnknown(kept, change) {
+  let text;
+  try {
+    text = JSON.stringify(change);
+  } catch (e) {
+    return kept;
+  }
+  if (keptChange(text) === null) return kept;
+  return withinCaps([...kept, text]);
+}
+
+/** The kept changes as saved with the library ([saved]), checked again on the way in. */
+export function keptFrom(saved) {
+  if (!Array.isArray(saved)) return [];
+  return withinCaps(saved.filter((text) => keptChange(text) !== null));
+}
+
+/**
+ * [kept] split into the changes this release ([known]) now reads, in the order
+ * kept, to apply, and the texts it still does not, to keep.
+ */
+export function splitKept(kept, known = KNOWN) {
+  const apply = [];
+  const keep = [];
+  for (const text of kept ?? []) {
+    const change = keptChange(text);
+    if (!change) continue;
+    if (known.has(change.op)) apply.push(change);
+    else keep.push(text);
+  }
+  return { apply, keep };
+}
+
 /** Decodes one capture in the shape the phone writes it. */
 export function decodeCapture(json) {
   return decodeManifest({ format: 8, captures: [json] }).captures[0] ?? null;

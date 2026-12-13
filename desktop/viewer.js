@@ -10,7 +10,7 @@
 // DOM in it, and keeping in step with the phone in sync.js, likewise. This
 // file is only the page.
 
-import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, decodeScratch, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64 } from "./library-format.js?v=96";
+import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, decodeScratch, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64, unknownChange, keepUnknown, keptFrom } from "./library-format.js?v=97";
 import {
   FILTERS,
   RANGES,
@@ -38,15 +38,15 @@ import {
   scratchClearing,
   scratchTimeLeft,
   versionOf,
-} from "./library.js?v=96";
-import * as lines from "./list-lines.js?v=96";
-import * as markup from "./note-markup.js?v=96";
-import { noteEditor } from "./note-editor.js?v=96";
-import * as store from "./store.js?v=96";
-import * as relay from "./relay.js?v=96";
-import * as pair from "./pair.js?v=96";
-import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=96";
-import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=96";
+} from "./library.js?v=97";
+import * as lines from "./list-lines.js?v=97";
+import * as markup from "./note-markup.js?v=97";
+import { noteEditor } from "./note-editor.js?v=97";
+import * as store from "./store.js?v=97";
+import * as relay from "./relay.js?v=97";
+import * as pair from "./pair.js?v=97";
+import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=97";
+import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=97";
 
 const PAGE = 150;
 /** The longest note the phone takes from here (DesktopChanges.MAX_TEXT). */
@@ -456,6 +456,8 @@ async function startPairing() {
     let smartCollections = [];
     // Scratch's lines, from a phone that sends them; none from one before.
     let scratch = null;
+    // Changes this release does not know yet, kept for one that does (sync.js applyKept).
+    let keptChanges = [];
     let at = Date.now();
     thumbOnly.clear();
     feedFiles.clear();
@@ -470,7 +472,9 @@ async function startPairing() {
       // Sent for this pairing: the proof is this pairing's alone.
       if (!snapshotPartFits(body, i, status.total, parts, secret.proof)) throw new relay.RelayError("Part of your library did not arrive. Pair again.", 0);
       for (const change of body.changes) {
-        if (change.op === "snapshot") {
+        if (unknownChange(change)) {
+          keptChanges = keepUnknown(keptChanges, change);
+        } else if (change.op === "snapshot") {
           at = change.at ?? at;
           smartCollections = decodeManifest({ format: 8, captures: [], smartCollections: change.smartCollections ?? [] }).smartCollections;
         } else if (change.op === "scratch") {
@@ -516,6 +520,7 @@ async function startPairing() {
       place,
       ephemeral: session.ephemeral,
       phoneSaysTook: start.phoneSaysTook,
+      keptChanges,
     };
     if (computer) opened.computer = computer;
     sync.feed = start.feed;
@@ -527,6 +532,8 @@ async function startPairing() {
     // dropped, as on any load. Not kept: the remembered pairing's are left
     // alone, as this tab writes none of its own.
     if (!session.ephemeral) sync.sentItems = await sync.loadSent(key);
+    // Before the feed is read (showOpened); a later release may know these.
+    sync.applyKept();
     // Its pictures are kept only now the pairing is: one that failed or was
     // cancelled leaves none behind to push real ones out of the cache.
     const target = opened;
@@ -2850,6 +2857,8 @@ async function libraryRecord(target) {
     thumbs: [...thumbOnly],
     paused: !!target.paused,
     phoneSaysTook: !!target.phoneSaysTook,
+    // Changes this release does not know yet, sealed here with the rest.
+    keptChanges: target.keptChanges ?? [],
     // true, or "refused" (sync.js afterLook), which a look reaching the end clears.
     stale: target.stale || false,
   };
@@ -2896,6 +2905,7 @@ async function openFromCache(saved) {
     cached: true,
     paused: !!payload.paused,
     phoneSaysTook: !!payload.phoneSaysTook,
+    keptChanges: keptFrom(payload.keptChanges),
   };
   if (saved.computer) opened.computer = saved.computer;
   if (saved.computer && payload.stale) opened.stale = payload.stale === "refused" ? "refused" : true;
@@ -2903,6 +2913,8 @@ async function openFromCache(saved) {
   sync.feed = cachedFeed(payload.feed, { beforeMove });
   sync.sentItems = await sync.loadSent(saved.key, saved.oldKey ?? null, saved);
   await sync.settleSent();
+  // Those this release now knows, before anything newer from the feed (showOpened reads it).
+  sync.applyKept();
   showOpened(null);
   // Everything still sealed with the old key is sealed again, and what the
   // phone had not confirmed goes to the new mailbox.
