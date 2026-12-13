@@ -8,10 +8,10 @@
 // that start a look. So all of this runs under node, as library.js does.
 
 import {
-  decodeCapture, decodeScratch, feedCounterAfter, feedSeqAfter, feedPlaceBack, snapshotSaysTook, toBase64,
+  decodeCapture, scratchFromChange, feedCounterAfter, feedSeqAfter, feedPlaceBack, snapshotSaysTook, toBase64,
   openMoveEnvelope, relayTokenFrom, importContentKey, sealInbox, sealChange, unknownChange, keepUnknown, splitKept,
-} from "./library-format.js?v=98";
-import * as relay from "./relay.js?v=98";
+} from "./library-format.js?v=99";
+import * as relay from "./relay.js?v=99";
 
 /** The feed as a library with no place in it yet starts. */
 const FEED_NONE = () => ({ seq: 0, since: 0, n: null, applied: 0, missing: false, short: true });
@@ -663,8 +663,11 @@ export function createSync(host) {
       } else if (change.op === "scratch") {
         // Scratch's lines, whole (DesktopScratch.kt): what was here goes, so
         // a line cleared on the phone is gone. Having had one, the page shows
-        // Scratch from now on.
-        opened().manifest.scratch = decodeScratch(change.lines);
+        // Scratch from now on. Whether the phone takes edits from here comes
+        // with every list, so one that does not say it turns them off.
+        const manifest = opened().manifest;
+        delete manifest.scratchEdits;
+        Object.assign(manifest, scratchFromChange(change));
         host.scratchArrived?.();
         n++;
       } else if (change.op === "took" && Array.isArray(change.ids)) {

@@ -583,6 +583,9 @@
     .filter-row { display: flex; align-items: center; gap: 8px; }
     /* Scratch: its field in place of the chips, and no list tools, which are for captures. */
     #side.scratch-view .filter-row, #side.scratch-view .heading-tools { display: none; }
+    /* Scratch's own chips, All, Timed and Kept, each with how many it holds. */
+    #scratch-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .chip-count { font-variant-numeric: tabular-nums; opacity: 0.7; }
     .filter-row #chips { flex: 1; min-width: 0; margin: 0 0 0 -14px; padding: 0 0 0 14px; -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-l, 0px), #000 calc(100% - var(--fade-r, 0px)), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-l, 0px), #000 calc(100% - var(--fade-r, 0px)), transparent 100%); }
     .filter-button { position: relative; flex: none; display: inline-grid; place-items: center; width: 34px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); cursor: pointer; }
     .filter-button:hover, .filter-button[aria-expanded="true"] { color: var(--ink); background: var(--well); }
@@ -1063,6 +1066,7 @@
           <form id="scratch-add" class="list-add" hidden>
             <input id="scratch-text" class="editor-input" type="text" placeholder="Jot something" autocomplete="off" aria-label="New line for Scratch" maxlength="10000">
           </form>
+          <div id="scratch-chips" role="group" aria-label="Show" hidden></div>
           <div id="filter-menu" class="menu filter-menu" popover="auto" role="dialog" aria-label="Filter and sort">
             <label class="filter-field"><span>When</span><select id="range"></select></label>
             <label class="filter-field" id="source-field"><span>From</span><select id="source"></select></label>
@@ -1134,6 +1138,16 @@
             <div><dt><kbd>C</kbd></dt><dd>Copy text</dd></div>
             <div><dt><kbd>M</kbd></dt><dd>Copy as Markdown</dd></div>
             <div><dt><kbd>O</kbd></dt><dd>Open source</dd></div>
+          </dl>
+          <h3>Scratch</h3>
+          <dl>
+            <div><dt><kbd>E</kbd></dt><dd>Edit the line</dd></div>
+            <div><dt><kbd>P</kbd></dt><dd>Keep or stop keeping</dd></div>
+            <div><dt><kbd>T</kbd></dt><dd>Remind at a time</dd></div>
+            <div><dt><kbd class="del">Delete</kbd></dt><dd>Clear</dd></div>
+            <div><dt><kbd>C</kbd> <kbd>O</kbd></dt><dd>Copy text, open link</dd></div>
+            <div><dt><kbd>S</kbd> <kbd>G</kbd></dt><dd>Make a capture, merge into one</dd></div>
+            <div><dt><kbd>D</kbd></dt><dd>Send to To-do</dd></div>
           </dl>
         </div>
       </div>
@@ -1229,20 +1243,20 @@
   <script type="importmap">
     {
       "integrity": {
-        "/desktop/library-format.js?v=98": "sha384-/zc3aGVJklXnBxyjF+fxGwT9z9hftpyVUkBMNjDGVT+AoEbb0zOTebPjag/zW5GQ",
-        "/desktop/library.js?v=98": "sha384-0cGcsO5G6fmrlg6nGLt3Gbe9zmbW48tE+xqoj42I3XZnSz8x6Sm5aZJ+rKNr9ojL",
-        "/desktop/list-lines.js?v=98": "sha384-9L1YWGQUzEnCzOMdojYljwo/NEOXCfS0umS5madoBPSFPC8wDFW4ifwizNhTRFJI",
-        "/desktop/note-editor.js?v=98": "sha384-Ny0T3lwNoHHLuS2NnyrBuC3PmDBBx0Mvphta2n2ALrvH7Ddzp6KxmxNqWkNxCptD",
-        "/desktop/note-markup.js?v=98": "sha384-MCjSsmT5Njp0HDaNbGqSMGvf2Dov63f79vHIOo6+eatQpBmZXTk0eQPZJm4LNgrV",
-        "/desktop/pair.js?v=98": "sha384-FvfnWTzqiC4Ib9AS5ODKAz8nhQcQqvjrrdquRso2V1GMZe377SB+wfPk56mnQ1kv",
-        "/desktop/qr.js?v=98": "sha384-x324SkS85R46f5hvb/mSHEXyqjh9mAAt7/dQYcxAKJkRZd3LLn+KL6pfwZx4a9lA",
-        "/desktop/relay.js?v=98": "sha384-Zl7s6kxQxu3ZdUgOR2ddLXgLtF10Y4W/Vqv5oaU6huF0qQtvI7tHIg6v6yaO6ZtM",
-        "/desktop/store.js?v=98": "sha384-eQ1fktiOyaMrh3TBx/njarzWo4F3TTYtvZcVxHoa0uNXkJk2CbdAvpQK2e962Q5Z",
-        "/desktop/sync.js?v=98": "sha384-Iw+i3woN0675zvXlMooRPqjKzqX+w/34BbiA46MiEYrwHsLwA8UMhE7Sa2ZQWu1/",
-        "/desktop/viewer.js?v=98": "sha384-pZthNV2k6YIujupttN1P11NxTYhTc106Z/UUFkfThWejdSpJEFVVE4PEXxHbHsq2"
+        "/desktop/library-format.js?v=99": "sha384-6Q0/DEdg6DM1UteZIxi015vR0jaAex/WGtwrgzUmm7xWE6ZNF7U6Tw5Zmuwv+05N",
+        "/desktop/library.js?v=99": "sha384-AEcigw7zq1zxElzk2qgY9mBpvAgWc5DA/LWORJ1b4smwtWVD7dYOtDvcKNnU5yh6",
+        "/desktop/list-lines.js?v=99": "sha384-9L1YWGQUzEnCzOMdojYljwo/NEOXCfS0umS5madoBPSFPC8wDFW4ifwizNhTRFJI",
+        "/desktop/note-editor.js?v=99": "sha384-/hsikqV98U1abVDovx/3enWOA3j91H6DqUa8nbPm1gJG292MiK5lufAbY/nADd62",
+        "/desktop/note-markup.js?v=99": "sha384-MCjSsmT5Njp0HDaNbGqSMGvf2Dov63f79vHIOo6+eatQpBmZXTk0eQPZJm4LNgrV",
+        "/desktop/pair.js?v=99": "sha384-FvfnWTzqiC4Ib9AS5ODKAz8nhQcQqvjrrdquRso2V1GMZe377SB+wfPk56mnQ1kv",
+        "/desktop/qr.js?v=99": "sha384-x324SkS85R46f5hvb/mSHEXyqjh9mAAt7/dQYcxAKJkRZd3LLn+KL6pfwZx4a9lA",
+        "/desktop/relay.js?v=99": "sha384-Zl7s6kxQxu3ZdUgOR2ddLXgLtF10Y4W/Vqv5oaU6huF0qQtvI7tHIg6v6yaO6ZtM",
+        "/desktop/store.js?v=99": "sha384-YvijKXjFUrS+I8PX6klBOa8WFcDWbqg5+PNfrDKxRNYDU3r1AIgbzfMivGEUmbro",
+        "/desktop/sync.js?v=99": "sha384-ShLT4FpxMVQYpBWIhPayAQ9Cwc1i+MmgcztLkUIRrsPjz+YcL+T5TmjZWlUZXQmk",
+        "/desktop/viewer.js?v=99": "sha384-jK2+BvVxPejH/j83gd3uPaEqHUF5Gqoub2zWt8Cjhu6xQM9V8hdphjK14MeLILKT"
       }
     }
   </script>
-  <script type="module" src="./viewer.js?v=98" integrity="sha384-pZthNV2k6YIujupttN1P11NxTYhTc106Z/UUFkfThWejdSpJEFVVE4PEXxHbHsq2"></script>
+  <script type="module" src="./viewer.js?v=99" integrity="sha384-jK2+BvVxPejH/j83gd3uPaEqHUF5Gqoub2zWt8Cjhu6xQM9V8hdphjK14MeLILKT"></script>
 </body>
 </html>

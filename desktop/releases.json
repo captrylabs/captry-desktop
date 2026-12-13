@@ -2,6 +2,44 @@
   "about": "SHA-256 of each release of captry.app/desktop/. The index hash covers the page: index.html pins every script it loads by its SHA-384. Check it with: curl -s https://captry.app/desktop/ | shasum -a 256",
   "releases": [
     {
+      "release": 99,
+      "version": "v1.9.9",
+      "date": "2026-12-13",
+      "sealed": "2026-12-13T16:00:34.886Z",
+      "index": "61e9d2bbfef4949a2efed68fb30c48b7225fcc3317fd8f811aa3c56f37ed9569",
+      "files": {
+        "library-format.js": "2c87854c143c0fdc4e172d44ed8b5643f33f5d6e599dae4fc31f58494ccb3058",
+        "library.js": "593008b83ac529bbe8bce1eae240bc2917684e510f3c6a7029a92d48873f38ed",
+        "list-lines.js": "a9635043bd16a8a81bb451165ec7d20c15174d6cfc707ab16cb9ba7c0d83e389",
+        "note-editor.js": "bbf3fc301bd6114154505ac5631834259c75bb697a272f5489e3642298b34269",
+        "note-markup.js": "4448ad605119a41ba26a8c9de3b0036cd8484eeb4774e6fa32acfba44541848e",
+        "pair.js": "dcc4084b9b20828ac74e285d859bd87e18769bb4b713f6cef6897ea228239504",
+        "qr.js": "aae0dabc19268edd1f5bda26f50e4720d5a7cfcf4d1995401f522e7b11ca2326",
+        "relay.js": "6ce691b455b597aedb883549c32a37d7c13abd85cf37e2c08edafb99392fb863",
+        "store.js": "a0d95838948202a10db63d2248746a1130a1f7dcee32bc16ece1dae88cca3824",
+        "sync.js": "1f9c5d67936938b0303880fc6cf8dc4f62c408ae8c551106e317c19fea1c8188",
+        "viewer.js": "5b5e46e8b12c56672bfa4969874ef4b3fee0a64eb56e00e9aa39b96b2b8eb327",
+        "manifest.webmanifest": "5bbbf4eb793a7616a4400b16633ae20ba2caaa10e62abd8775568e6d5dbaf216"
+      },
+      "headers": {
+        "cache-control": "public, max-age=300, must-revalidate, no-transform",
+        "content-security-policy": "default-src 'none'; script-src 'self' 'sha256-LX1RuzQ3+J2ABKGikoKuDbBbnMDG2D9zKzc46oJ24Hs='; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; font-src 'self'; manifest-src 'self'; connect-src https://api.captry.app wss://api.captry.app; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "cross-origin-opener-policy": "same-origin",
+        "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+        "referrer-policy": "no-referrer",
+        "x-content-type-options": "nosniff",
+        "x-frame-options": "DENY",
+        "x-robots-tag": "noindex"
+      },
+      "elsewhere": {
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "pages": [
+          "/",
+          "/privacy/"
+        ]
+      }
+    },
+    {
       "release": 98,
       "version": "v1.9.8",
       "date": "2026-12-13",

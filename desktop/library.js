@@ -546,8 +546,8 @@ export function hashToView(hash) {
 // --- Scratch -----------------------------------------------------------------
 //
 // ScratchRules.kt and ScratchList.kt, written again for the lines the phone
-// sends whole (DesktopScratch.kt). The page shows them and adds new ones;
-// keeping, clearing and times stay on the phone.
+// sends whole (DesktopScratch.kt). The page shows them and adds new ones, and
+// changes them for a phone that says it takes that (below).
 
 /** ScratchRules.isGone: the lines still on Scratch at [now], newest first. A kept line never goes. */
 export function liveScratch(lines, now) {
@@ -609,6 +609,202 @@ export function scratchClearing(line, now) {
   if (line.kept) return null;
   const words = scratchTimeLeft(line, now);
   return words.startsWith("Clears") ? words : null;
+}
+
+// --- Scratch, changed from here ----------------------------------------------
+//
+// A phone whose list says `edits` takes these too, each as an edit with no
+// capture and one op: {op: "scratch", do, ...}. What follows builds them, shows
+// them on the phone's list before it answers, and works out their Undo, with
+// the phone's own rules (ScratchRules.kt, ScratchSnooze.kt) for what a change
+// does to a line's clearing time.
+
+/** The longest line the phone takes from here (DesktopScratch.MAX_TEXT). */
+export const SCRATCH_MAX = 10_000;
+
+/** The most lines one edit names: the phone's limit for ops in one change. */
+export const SCRATCH_IDS_MAX = 100;
+
+const DAY_MS = 86_400_000;
+const SCRATCH_LIFETIME_MS = 7 * DAY_MS;
+
+/** The chips over the list, as the phone has them: shown once a line is timed or kept. */
+export const SCRATCH_FILTERS = [
+  { id: "ALL", label: "All" },
+  { id: "TIMED", label: "Timed" },
+  { id: "KEPT", label: "Kept" },
+];
+
+/** ScratchRules.edited: a break in an edit joins the line up, and nothing left is no edit at all (""). */
+export function scratchEdited(text) {
+  return String(text ?? "").split(/\r\n|\r|\n/).map((s) => s.trim()).filter(Boolean).join(" ");
+}
+
+/** Whole, distinct line ids, in the order given. */
+function lineIds(ids) {
+  return [...new Set((ids ?? []).filter((id) => Number.isSafeInteger(id)))];
+}
+
+/** [ids] in edits of at most SCRATCH_IDS_MAX. */
+function chunked(ids) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += SCRATCH_IDS_MAX) out.push(ids.slice(i, i + SCRATCH_IDS_MAX));
+  return out;
+}
+
+/**
+ * The ops for one change to Scratch, each to go as an edit of its own, or
+ * none when there is nothing that the phone would take:
+ *   edit {id, text}, time {id, at} (a time to come, or null to remove it),
+ *   clear, unclear, convert, todo {ids}, keep {ids, value}, merge {ids}.
+ * Ids past SCRATCH_IDS_MAX go in further edits; a merge is one capture, so it
+ * takes two to SCRATCH_IDS_MAX lines and is never split.
+ */
+export function scratchEditOps(what, { id, ids, text, at, value } = {}, now = Date.now()) {
+  switch (what) {
+    case "edit": {
+      const words = scratchEdited(text);
+      if (!Number.isSafeInteger(id) || !words || words.length > SCRATCH_MAX) return [];
+      return [{ op: "scratch", do: "edit", id, text: words }];
+    }
+    case "time":
+      if (!Number.isSafeInteger(id)) return [];
+      if (at !== null && !(Number.isSafeInteger(at) && at > now)) return [];
+      return [{ op: "scratch", do: "time", id, at }];
+    case "keep":
+      if (typeof value !== "boolean") return [];
+      return chunked(lineIds(ids)).map((part) => ({ op: "scratch", do: "keep", ids: part, value }));
+    case "merge": {
+      const all = lineIds(ids);
+      return all.length >= 2 && all.length <= SCRATCH_IDS_MAX ? [{ op: "scratch", do: "merge", ids: all }] : [];
+    }
+    case "clear":
+    case "unclear":
+    case "convert":
+    case "todo":
+      return chunked(lineIds(ids)).map((part) => ({ op: "scratch", do: what, ids: part }));
+    default:
+      return [];
+  }
+}
+
+/**
+ * The ops that put [op] back, given the lines it named as they were before
+ * ([before]), or null when it has no Undo here: Convert, To-do and Merge make
+ * captures, which are the phone's to take back. A time that has passed since
+ * is not set again; the line goes back to having none.
+ */
+export function scratchUndoOps(op, before, now = Date.now()) {
+  if (op?.op !== "scratch") return null;
+  const was = (id) => (before ?? []).find((l) => l.id === id);
+  switch (op.do) {
+    case "clear":
+      return scratchEditOps("unclear", { ids: op.ids }, now);
+    case "unclear":
+      return scratchEditOps("clear", { ids: op.ids }, now);
+    case "keep":
+      return scratchEditOps("keep", { ids: op.ids, value: !op.value }, now);
+    case "time": {
+      const line = was(op.id);
+      if (!line) return null;
+      const at = line.returnAt > now ? line.returnAt : null;
+      return at === op.at ? null : scratchEditOps("time", { id: op.id, at }, now);
+    }
+    case "edit": {
+      const line = was(op.id);
+      return line && line.text !== op.text ? scratchEditOps("edit", { id: op.id, text: line.text }, now) : null;
+    }
+    default:
+      return null;
+  }
+}
+
+/** ScratchRules.expiresAt: seven days from [from], or a day past a time that falls after that. */
+function scratchExpiry(from, returnAt) {
+  const usual = from + SCRATCH_LIFETIME_MS;
+  return returnAt != null && returnAt >= usual ? returnAt + DAY_MS : usual;
+}
+
+/**
+ * The phone's lines with the page's own changes shown on top, as the phone
+ * will apply them, oldest change first. [changes] are { key, op, before,
+ * pending }: before is the lines the op named as they were, which a line put
+ * back (unclear) comes back from. A line a pending change touched carries that
+ * change's key as `pending`, so the page can say it is waiting. Lines are
+ * copied, never changed in place.
+ */
+export function overlayScratch(lines, changes, now) {
+  if (!Array.isArray(lines)) return lines;
+  let out = lines.map((l) => ({ ...l }));
+  for (const { key, op, before, pending } of changes ?? []) {
+    if (op?.op !== "scratch" || !op.do) continue;
+    const ids = new Set(Number.isSafeInteger(op.id) ? [op.id] : op.ids ?? []);
+    if (op.do === "clear" || op.do === "convert" || op.do === "todo" || op.do === "merge") {
+      out = out.filter((l) => !ids.has(l.id));
+      continue;
+    }
+    if (op.do === "unclear") {
+      // ScratchRules.putBack: a time gone by is dropped, and a line whose
+      // days ran out while cleared has seven again.
+      for (const was of before ?? []) {
+        if (!ids.has(was.id) || out.some((l) => l.id === was.id)) continue;
+        const returnAt = was.returnAt > now ? was.returnAt : null;
+        const gone = !was.kept && was.expiresAt <= now;
+        const back = { ...was, returnAt, expiresAt: gone ? scratchExpiry(now, returnAt) : was.expiresAt };
+        delete back.pending;
+        if (pending) back.pending = key;
+        out.push(back);
+      }
+      continue;
+    }
+    for (const l of out) {
+      if (!ids.has(l.id)) continue;
+      if (op.do === "edit") l.text = op.text;
+      if (op.do === "keep") {
+        // ScratchRules.expiresAtUnkept: let go of, an old line has seven days again.
+        if (!op.value && l.kept && l.expiresAt <= now) l.expiresAt = scratchExpiry(now, l.returnAt);
+        l.kept = op.value;
+      }
+      if (op.do === "time") {
+        // ScratchSnooze.expiresAt: a time past the line's end keeps it a day beyond.
+        if (op.at !== null && !l.kept && op.at >= l.expiresAt) l.expiresAt = op.at + DAY_MS;
+        l.returnAt = op.at;
+      }
+      if (pending) l.pending = key;
+    }
+  }
+  return out;
+}
+
+/** Whether [line] is under [filter], one of SCRATCH_FILTERS: Timed has a time, Kept is kept. */
+export function scratchFilterMatches(line, filter) {
+  if (filter === "TIMED") return line.returnAt != null;
+  if (filter === "KEPT") return !!line.kept;
+  return true;
+}
+
+/** How many of [lines] each chip holds, and whether the chips show at all. */
+export function scratchFilterCounts(lines) {
+  const counts = Object.fromEntries(SCRATCH_FILTERS.map((f) => [f.id, lines.filter((l) => scratchFilterMatches(l, f.id)).length]));
+  return { counts, shown: counts.TIMED > 0 || counts.KEPT > 0 };
+}
+
+/**
+ * The first web address in a line's words, or null. Only http and https: a
+ * line is the phone's, and a link the page opens is never javascript: or
+ * file:. Punctuation that ends a sentence is not part of it.
+ */
+export function scratchLink(text) {
+  for (const m of String(text ?? "").matchAll(/\bhttps?:\/\/[^\s<>"]+/gi)) {
+    const candidate = m[0].replace(/[.,;:!?'")\]]+$/, "");
+    try {
+      const url = new URL(candidate);
+      if ((url.protocol === "http:" || url.protocol === "https:") && url.host) return candidate;
+    } catch (e) {
+      // Not an address after all: look on.
+    }
+  }
+  return null;
 }
 
 /**

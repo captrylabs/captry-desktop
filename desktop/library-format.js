@@ -643,6 +643,39 @@ export function decodeScratch(lines) {
   return out;
 }
 
+/**
+ * The phone's word, with its list, that it takes Scratch's edits from here:
+ * `edits`, a whole number, 1 and up. Anything else, or none, is 0: a phone
+ * that does not, which the page offers nothing more than its list and the
+ * field to add to it.
+ */
+export function scratchEditsOf(edits) {
+  return Number.isSafeInteger(edits) && edits >= 1 ? edits : 0;
+}
+
+/**
+ * What a `scratch` change puts in the library: its lines, and `scratchEdits`
+ * only when the phone takes edits. Each list says it again, so one without
+ * it turns the edits off; the caller drops the old word before taking this.
+ */
+export function scratchFromChange(change) {
+  const edits = scratchEditsOf(change?.edits);
+  return { scratch: decodeScratch(change?.lines), ...(edits ? { scratchEdits: edits } : {}) };
+}
+
+/** Scratch as the library is saved with it ([manifest]'s), or nothing for a phone that never sent it. */
+export function scratchToKeep(manifest) {
+  if (!Array.isArray(manifest?.scratch)) return {};
+  const edits = scratchEditsOf(manifest.scratchEdits);
+  return { scratch: manifest.scratch, ...(edits ? { scratchEdits: edits } : {}) };
+}
+
+/** Scratch from a saved library ([payload]), read again as the phone's change is. */
+export function scratchFromKept(payload) {
+  if (!Array.isArray(payload?.scratch)) return {};
+  return scratchFromChange({ lines: payload.scratch, edits: payload.scratchEdits });
+}
+
 // --- changes this release cannot read yet -----------------------------------------------
 //
 // The page's place in the feed moves past every entry, and the counter `n`

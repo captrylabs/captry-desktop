@@ -10,7 +10,7 @@
 // DOM in it, and keeping in step with the phone in sync.js, likewise. This
 // file is only the page.
 
-import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, decodeScratch, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64, unknownChange, keepUnknown, keptFrom } from "./library-format.js?v=98";
+import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, scratchFromChange, scratchToKeep, scratchFromKept, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64, unknownChange, keepUnknown, keptFrom } from "./library-format.js?v=99";
 import {
   FILTERS,
   RANGES,
@@ -37,22 +37,30 @@ import {
   scratchGroups,
   scratchClearing,
   scratchTimeLeft,
+  SCRATCH_MAX,
+  SCRATCH_IDS_MAX,
+  SCRATCH_FILTERS,
+  scratchEditOps,
+  scratchUndoOps,
+  overlayScratch,
+  scratchFilterMatches,
+  scratchFilterCounts,
+  scratchLink,
+  scratchEdited,
   versionOf,
-} from "./library.js?v=98";
-import * as lines from "./list-lines.js?v=98";
-import * as markup from "./note-markup.js?v=98";
-import { noteEditor } from "./note-editor.js?v=98";
-import * as store from "./store.js?v=98";
-import * as relay from "./relay.js?v=98";
-import * as pair from "./pair.js?v=98";
-import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=98";
-import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=98";
+} from "./library.js?v=99";
+import * as lines from "./list-lines.js?v=99";
+import * as markup from "./note-markup.js?v=99";
+import { noteEditor } from "./note-editor.js?v=99";
+import * as store from "./store.js?v=99";
+import * as relay from "./relay.js?v=99";
+import * as pair from "./pair.js?v=99";
+import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=99";
+import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=99";
 
 const PAGE = 150;
 /** The longest note the phone takes from here (DesktopChanges.MAX_TEXT). */
 const MAX_NOTE = 1_000_000;
-/** The longest line for Scratch the phone takes from here (DesktopScratch.MAX_TEXT). */
-const SCRATCH_MAX = 10_000;
 let lastShownId = null;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
@@ -239,6 +247,7 @@ const el = {
   clear: $("clear"),
   scratchAdd: $("scratch-add"),
   scratchText: $("scratch-text"),
+  scratchChips: $("scratch-chips"),
   list: $("list"),
   more: $("more"),
   detail: $("detail"),
@@ -262,6 +271,8 @@ const state = {
   sort: remembered("sort", "newest"),
   layout: remembered("layout", "list"),
   selectedId: null,
+  // Scratch's own chips: All, Timed or Kept (SCRATCH_FILTERS).
+  scratchFilter: "ALL",
 };
 
 let shown = []; // the list as filtered and ordered
@@ -454,8 +465,9 @@ async function startPairing() {
 
     const captures = [];
     let smartCollections = [];
-    // Scratch's lines, from a phone that sends them; none from one before.
-    let scratch = null;
+    // Scratch's lines, and whether the phone takes edits to them, from a
+    // phone that sends them; none from one before.
+    let scratch = {};
     // Changes this release does not know yet, kept for one that does (sync.js applyKept).
     let keptChanges = [];
     let at = Date.now();
@@ -478,7 +490,7 @@ async function startPairing() {
           at = change.at ?? at;
           smartCollections = decodeManifest({ format: 8, captures: [], smartCollections: change.smartCollections ?? [] }).smartCollections;
         } else if (change.op === "scratch") {
-          scratch = decodeScratch(change.lines);
+          scratch = scratchFromChange(change);
         } else if (change.op === "upsert" && change.capture) {
           const capture = decodeCapture(change.capture);
           if (!capture?.id) continue;
@@ -513,7 +525,7 @@ async function startPairing() {
     const start = pairedStart(parts, at);
     opened = {
       kind: "paired",
-      manifest: { captures, smartCollections, ...(scratch ? { scratch } : {}) },
+      manifest: { captures, smartCollections, ...scratch },
       key,
       relayToken,
       name: `Paired with ${phoneLabel}`,
@@ -656,7 +668,7 @@ function showOpened(previous) {
     refresh({ keepSelection: true });
     return;
   }
-  Object.assign(state, { query: "", filter: "ALL", range: "ANY", source: "", selectedId: null });
+  Object.assign(state, { query: "", filter: "ALL", range: "ANY", source: "", selectedId: null, scratchFilter: "ALL" });
   el.search.value = "";
   const fromHash = viewFromHash(location.hash);
   const exists = !!fromHash && viewExists(fromHash);
@@ -698,6 +710,8 @@ function closeOpened() {
   trashPending.clear();
   pendingEdits.clear();
   scratchSaved.length = 0;
+  scratchSending.clear();
+  scratchSettled.length = 0;
   el.scratchText.value = "";
   if (el.lightbox.open) el.lightbox.close();
   lb.items = [];
@@ -1536,8 +1550,10 @@ const sync = createSync({
   },
   pictureArrived: lightboxArrived,
   scratchArrived() {
-    // The phone's list now holds every line it said it added.
+    // The phone's list now holds every line it said it added, and every
+    // change to its lines it said it made.
     scratchSaved.length = 0;
+    scratchSettled.length = 0;
   },
 });
 
@@ -1596,6 +1612,12 @@ const pendingEdits = new Map();
 
 /** Lines for Scratch the phone said it added, shown until its next list of lines comes. */
 const scratchSaved = [];
+
+/** Changes to Scratch's lines on their way to the relay, by change id: shown already, not yet taken. */
+const scratchSending = new Map();
+
+/** Changes to Scratch's lines the phone said it made, shown until its next list of lines comes. */
+const scratchSettled = [];
 
 /** Whether a rename, note or collection box is open in the capture panel. */
 function editorOpen() {
@@ -1760,6 +1782,15 @@ function remindersSection(c) {
 
 /** Remind: a time (the usual three a click away) and how often, under the tools. */
 function openReminder(c) {
+  timeForm({ onSet: (when, repeat) => sendChange(c, [{ op: "remind", at: when, ...(repeat ? { repeat } : {}) }]) });
+}
+
+/**
+ * The time form under the tools, in the panel's editor: a capture's reminder,
+ * with how often, or a Scratch line's time, which comes back once ([once]),
+ * starting from [start] when there is one. [onSet](at, repeat) gets a time to come.
+ */
+function timeForm({ onSet, once = false, start = null }) {
   const editor = el.detail.querySelector(".editor");
   if (!editor) return;
   editor.replaceChildren();
@@ -1769,8 +1800,8 @@ function openReminder(c) {
   const at = document.createElement("input");
   at.type = "datetime-local";
   at.className = "compose-field";
-  at.setAttribute("aria-label", "Remind at");
-  at.value = localInput(presetTime("tomorrow"));
+  at.setAttribute("aria-label", once ? "Time" : "Remind at");
+  at.value = localInput(start > Date.now() ? new Date(start) : presetTime("tomorrow"));
   const presets = document.createElement("span");
   presets.className = "compose-presets";
   for (const [when, label] of [["tonight", "Tonight"], ["tomorrow", "Tomorrow"], ["week", "Next week"]]) {
@@ -1799,17 +1830,17 @@ function openReminder(c) {
     editor.replaceChildren();
   };
   cancel.addEventListener("click", close);
-  form.append(presets, at, repeat, save, cancel);
+  form.append(presets, at, ...(once ? [] : [repeat]), save, cancel);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const when = at.value ? new Date(at.value).getTime() : NaN;
     if (!(when > Date.now())) {
-      toast("Pick a reminder time that hasn't passed.");
+      toast(once ? "Pick a time that hasn't passed." : "Pick a reminder time that hasn't passed.");
       at.focus();
       return;
     }
     close();
-    sendChange(c, [{ op: "remind", at: when, ...(repeat.value ? { repeat: repeat.value } : {}) }]);
+    onSet(when, once ? null : repeat.value || null);
   });
   form.addEventListener("keydown", (event) => {
     if (event.key === "Escape") close();
@@ -2230,21 +2261,24 @@ function menuButton(label, items) {
   return [b, menu];
 }
 
+/** What a capture or a line says while the phone has not answered its edit ([pending]) yet. */
+function waitingNote(pending) {
+  const note = document.createElement("p");
+  note.className = "waiting";
+  const minutes = (Date.now() - pending.at) / 60_000;
+  note.textContent = pending.collected
+    ? "Your phone is applying this."
+    : minutes > 3
+      ? "Waiting for your phone. Turn on Captry on your computer in Captry > Settings > Network, then open Captry."
+      : "Queued for your phone.";
+  return note;
+}
+
 function editBar(c) {
   const bar = document.createElement("div");
   bar.className = "edit-bar";
   const pending = c.pendingEdit ? pendingEdits.get(c.pendingEdit) : null;
-  if (pending) {
-    const note = document.createElement("p");
-    note.className = "waiting";
-    const minutes = (Date.now() - pending.at) / 60_000;
-    note.textContent = pending.collected
-      ? "Your phone is applying this."
-      : minutes > 3
-        ? "Waiting for your phone. Turn on Captry on your computer in Captry > Settings > Network, then open Captry."
-        : "Queued for your phone.";
-    bar.append(note);
-  }
+  if (pending) bar.append(waitingNote(pending));
   bar.append(detailToolbar(c));
   const editor = document.createElement("div");
   editor.className = "editor";
@@ -2555,7 +2589,10 @@ function redraw() {
 // The phone's Scratch lines, sent whole whenever they change (DesktopScratch.kt),
 // and a field to add one. A new line goes as an edit with no capture, sealed
 // and answered like any other, and the phone adds it through its own field's
-// path. Keeping, clearing and times stay on the phone. A phone from before
+// path. A phone whose list says `edits` also takes changes to its lines
+// from here (editing, keeping, times, clearing, and making captures or To-do
+// items of them), which the page shows at once on top of the list; one that
+// does not gets the list and the field only, as before. A phone from before
 // sends no lines, and then Scratch is not in the sidebar at all.
 
 /** Sends [raw] to the phone as a new line. True once the relay has it. */
@@ -2594,6 +2631,10 @@ async function addScratchLine(raw) {
 
 /** The phone's answer to a line for Scratch: shown until its list has it, or gone with a word why. */
 function settleScratch(edit, result) {
+  if (edit.ops[0]?.do) {
+    settleScratchChange(edit, result);
+    return;
+  }
   if (result.refused) {
     toast(result.refused === "large" ? "That line is too long to send." : "Your phone did not add that line.");
     return;
@@ -2610,12 +2651,27 @@ function settleScratch(edit, result) {
  */
 function scratchLines(now) {
   const waiting = [...pendingEdits.values()]
-    .filter((e) => e.captureId === null)
+    .filter((e) => e.captureId === null && !e.ops[0]?.do)
     .sort((a, b) => b.at - a.at)
     .map((e) => ({ key: `wait:${e.id}`, text: e.scratch, createdAt: e.at, waiting: e.collected ? "Your phone is adding this." : "Queued for your phone." }));
   const saved = scratchSaved.map((s) => ({ key: `wait:${s.id}`, text: s.text, createdAt: s.at, waiting: "Saved to your phone." }));
-  const live = liveScratch(opened.manifest.scratch, now).map((l) => ({ ...l, key: `line:${l.id}` }));
+  const live = liveScratch(shownScratch(now), now).map((l) => ({ ...l, key: `line:${l.id}` }));
   return [...waiting, ...saved.reverse(), ...live];
+}
+
+/**
+ * The phone's lines with this page's changes on top: those it said it made
+ * until its next list comes, those it has not answered, and those still on
+ * their way to the relay, oldest first.
+ */
+function shownScratch(now = Date.now()) {
+  const changes = [
+    ...scratchSettled.map((e) => ({ key: e.id, op: e.ops[0], before: e.before, at: e.at, pending: false })),
+    ...[...pendingEdits.values(), ...scratchSending.values()]
+      .filter((e) => e.captureId === null && e.ops[0]?.do)
+      .map((e) => ({ key: e.id, op: e.ops[0], before: e.before, at: e.at, pending: true })),
+  ].sort((a, b) => a.at - b.at);
+  return overlayScratch(opened.manifest.scratch, changes, now);
 }
 
 function scratchLineFor(key) {
@@ -2629,6 +2685,19 @@ function scratchWords() {
   return q ? [q] : [];
 }
 
+/** The lines the Scratch view lists, in the order it lists them: what J, K, Shift-click and Ctrl+A go by. */
+let scratchShown = [];
+
+/** Whether the phone takes changes to Scratch's lines from here: its list says `edits`. */
+function scratchEditable() {
+  return !!(opened?.relayToken && opened.key && opened.manifest.scratchEdits);
+}
+
+/** Whether [l] can be changed from here: one of the phone's lines, not one still on its way to it. */
+function lineEditable(l) {
+  return !!l && !l.waiting && Number.isSafeInteger(l.id) && scratchEditable();
+}
+
 function refreshScratch({ keepSelection = false } = {}) {
   const now = Date.now();
   // No captures here: keys and actions for captures find nothing to act on.
@@ -2636,14 +2705,20 @@ function refreshScratch({ keepSelection = false } = {}) {
   doneFrom = -1;
   listsTo = 0;
   rendered = 0;
-  picked.clear();
-  const list = scratchLines(now).filter((l) => scratchMatches(l.text, state.query));
+  const all = scratchLines(now);
+  // The chips show once a line is timed or kept, as on the phone; without
+  // them every line is shown.
+  const chips = scratchFilterCounts(all);
+  if (!chips.shown) state.scratchFilter = "ALL";
+  renderScratchChips(chips);
+  const list = all.filter((l) => scratchFilterMatches(l, state.scratchFilter) && scratchMatches(l.text, state.query));
 
   el.viewTitle.textContent = viewTitle(state.view, opened.manifest);
   el.viewDetail.textContent = "";
   el.viewDetail.hidden = true;
   filterBadge();
-  const narrowed = !!state.query.trim();
+  const searched = !!state.query.trim();
+  const narrowed = searched || state.scratchFilter !== "ALL";
   el.count.textContent = String(list.length);
   el.count.title = `${list.length} line${list.length === 1 ? "" : "s"}`;
   el.clear.hidden = !narrowed;
@@ -2652,20 +2727,27 @@ function refreshScratch({ keepSelection = false } = {}) {
   el.more.hidden = true;
 
   const frag = document.createDocumentFragment();
-  for (const group of scratchGroups(list, now)) {
+  const groups = scratchGroups(list, now);
+  scratchShown = groups.flatMap((g) => g.lines);
+  for (const group of groups) {
     frag.append(heading(group.label, group.lines.length));
     for (const l of group.lines) frag.append(scratchRow(l, now));
   }
   el.list.replaceChildren(frag);
   if (!list.length) {
-    el.list.append(narrowed
+    el.list.append(searched
       ? emptyState("search", "Nothing matches", "Try fewer words.", { label: "Clear search", run: () => el.clear.click() })
-      : emptyState("pencil", "Nothing on Scratch", "Jot something. Lines clear after 7 days."));
+      : narrowed
+        ? emptyState(state.scratchFilter === "KEPT" ? "infinity" : "bell", state.scratchFilter === "KEPT" ? "Nothing kept" : "Nothing timed", "", { label: "Show all", run: () => el.clear.click() })
+        : emptyState("pencil", "Nothing on Scratch", "Jot something. Lines clear after 7 days."));
   }
+  // Picked lines stay picked only while they are shown and can be changed.
+  for (const key of [...picked]) if (!scratchShown.some((l) => l.key === key && lineEditable(l))) picked.delete(key);
 
   if (keepSelection && list.some((l) => l.key === state.selectedId)) {
     markSelected();
-    renderLine(list.find((l) => l.key === state.selectedId));
+    // Not under someone editing a line or setting its time: drawn again when they finish.
+    if (!editorOpen()) showLinePanel();
   } else if (list.length) {
     selectLine(list[0].key, { scroll: false });
   } else {
@@ -2705,8 +2787,89 @@ function scratchRow(l, now) {
     : [shortWhen(l.createdAt), l.returnAt ? reminderWhen(l.returnAt) : "", scratchClearing(l, now) ?? ""].filter(Boolean).join(" · ");
   text.append(title, meta);
   b.append(tile, text);
-  b.addEventListener("click", () => selectLine(l.key));
+  b.addEventListener("click", (event) => onPickLine(l, event));
   return b;
+}
+
+/** A click on a line: Ctrl or Cmd adds or removes it, Shift takes a range, as for captures. */
+function onPickLine(l, event) {
+  if (lineEditable(l) && event.shiftKey && state.selectedId) {
+    const keys = scratchShown.map((x) => x.key);
+    const from = keys.indexOf(state.selectedId);
+    const to = keys.indexOf(l.key);
+    if (from >= 0 && to >= 0) {
+      if (!event.ctrlKey && !event.metaKey) picked.clear();
+      const [a, b] = from < to ? [from, to] : [to, from];
+      for (const x of scratchShown.slice(a, b + 1)) if (lineEditable(x)) picked.add(x.key);
+      showPicked();
+      return;
+    }
+  }
+  if (lineEditable(l) && (event.ctrlKey || event.metaKey)) {
+    togglePickLine(l, { seed: true });
+    return;
+  }
+  picked.clear();
+  selectLine(l.key);
+}
+
+/** Adds or removes [l]; a Ctrl-click starts from the open line as well, as togglePick does. */
+function togglePickLine(l, { seed = false } = {}) {
+  if (seed && picked.size === 0 && state.selectedId && state.selectedId !== l.key && lineEditable(scratchLineFor(state.selectedId))) {
+    picked.add(state.selectedId);
+  }
+  if (picked.has(l.key)) picked.delete(l.key);
+  else picked.add(l.key);
+  if (seed) state.selectedId = l.key;
+  showPicked();
+}
+
+/** The lines picked, in the list's order. */
+function pickedLines() {
+  return scratchShown.filter((l) => picked.has(l.key) && lineEditable(l));
+}
+
+/** What a key or a tool acts on: every line picked, or the open one. */
+function lineTargets() {
+  if (picked.size) return pickedLines();
+  const open = scratchLineFor(state.selectedId);
+  return lineEditable(open) ? [open] : [];
+}
+
+/** The panel for what is picked: several lines' tools, or the open line. */
+function showLinePanel() {
+  if (picked.size > 1) {
+    renderScratchBulk();
+    return;
+  }
+  const open = scratchLineFor(state.selectedId);
+  if (open) renderLine(open);
+}
+
+/** All, Timed and Kept, with how many each holds; built once and kept, so a chip keeps the focus. */
+function renderScratchChips({ counts, shown: show }) {
+  el.scratchChips.hidden = !show;
+  if (!show) return;
+  if (el.scratchChips.childElementCount !== SCRATCH_FILTERS.length) {
+    el.scratchChips.replaceChildren(...SCRATCH_FILTERS.map((f) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip-button";
+      b.dataset.filter = f.id;
+      const n = document.createElement("span");
+      n.className = "chip-count";
+      b.append(document.createTextNode(`${f.label} `), n);
+      b.addEventListener("click", () => {
+        state.scratchFilter = state.scratchFilter === f.id && f.id !== "ALL" ? "ALL" : f.id;
+        refresh();
+      });
+      return b;
+    }));
+  }
+  for (const b of el.scratchChips.children) {
+    b.setAttribute("aria-pressed", String(b.dataset.filter === state.scratchFilter));
+    b.querySelector(".chip-count").textContent = String(counts[b.dataset.filter]);
+  }
 }
 
 function selectLine(key, { scroll = true } = {}) {
@@ -2747,9 +2910,320 @@ function renderLine(l) {
     p.textContent = l.waiting;
     d.append(p);
   }
+  if (lineEditable(l)) {
+    // The tools and the time form, as a capture has them under its title.
+    const bar = document.createElement("div");
+    bar.className = "edit-bar";
+    const pending = l.pending ? pendingEdits.get(l.pending) ?? scratchSending.get(l.pending) : null;
+    if (pending) bar.append(waitingNote(pending));
+    bar.append(itemsToolbar(lineItems(l)));
+    const editor = document.createElement("div");
+    editor.className = "editor";
+    editor.hidden = true;
+    bar.append(editor);
+    d.append(bar);
+    if (l.returnAt) d.append(lineTimeSection(l));
+  }
   el.detail.replaceChildren(d);
   el.detail.scrollTop = 0;
   setTabTitle(null);
+}
+
+/** The line's time, with an x to remove it, as a capture's reminders have. */
+function lineTimeSection(l) {
+  const s = document.createElement("section");
+  const h = document.createElement("h3");
+  h.append("Time");
+  const ul = document.createElement("ul");
+  ul.className = "reminders";
+  const li = document.createElement("li");
+  const at = document.createElement("span");
+  at.className = "when";
+  at.append(reminderWhen(l.returnAt));
+  const x = document.createElement("button");
+  x.type = "button";
+  x.className = "cchip-x";
+  x.append(icon("x", 13));
+  x.setAttribute("aria-label", `Remove the time, ${reminderWhen(l.returnAt)}`);
+  x.title = "Remove time";
+  x.addEventListener("click", () => setLineTime(l, null));
+  li.append(icon("bell"), at, x);
+  ul.append(li);
+  s.append(h, ul);
+  return s;
+}
+
+/** What can be done to a line, in the shape captureItems has: tools first, the rest in More. */
+function lineItems(l) {
+  if (!lineEditable(l)) return [];
+  const link = scratchLink(l.text);
+  const items = [
+    { tool: true, label: "Edit", icon: "pencil", key: "E", run: () => editLine(l) },
+    { tool: true, label: l.kept ? "Stop keeping" : "Keep", icon: "infinity", key: "P", on: l.kept, run: () => keepLines([l], !l.kept) },
+    { tool: true, label: "Remind", icon: "bell", key: "T", run: () => timeLine(l) },
+  ];
+  if (link) items.push({ tool: true, label: "Open link", short: "Open", icon: "external", key: "O", href: link, run: () => window.open(link, "_blank", "noopener,noreferrer") });
+  items.push(
+    { tool: true, label: "Convert to capture", short: "Capture", icon: "note", key: "S", run: () => convertLines([l]) },
+    { tool: true, label: "Send to To-do", short: "To-do", icon: "check", key: "D", run: () => todoLines([l]) },
+    null,
+    { label: "Copy text", icon: "copy", key: "C", run: () => copyNow(l.text, "Copied the text") },
+  );
+  if (l.returnAt) items.push({ label: "Remove time", icon: "x", run: () => setLineTime(l, null) });
+  items.push(null, { tool: true, label: "Clear", icon: "trash", key: DELETE_KEY, danger: true, run: () => clearLines([l]) });
+  return items;
+}
+
+/** What can be done to several lines at once; the same shape. */
+function scratchBulkItems(list) {
+  const allKept = list.length > 0 && list.every((l) => l.kept);
+  const mergeable = list.length >= 2 && list.length <= SCRATCH_IDS_MAX;
+  return [
+    { tool: true, label: allKept ? "Stop keeping" : "Keep", icon: "infinity", key: "P", on: allKept, run: () => keepLines(list, !allKept) },
+    { tool: true, label: "Convert to captures", short: "Convert", icon: "note", key: "S", run: () => convertLines(list) },
+    { tool: true, label: "Merge into one capture", short: "Merge", icon: "lines", key: "G", disabled: !mergeable, run: () => mergeLines(list) },
+    { tool: true, label: "Send to To-do", short: "To-do", icon: "check", key: "D", run: () => todoLines(list) },
+    null,
+    { label: "Copy text", icon: "copy", key: "C", run: () => copyNow(list.map((l) => l.text).join("\n"), `Copied ${list.length} lines`) },
+    null,
+    { tool: true, label: `Clear ${list.length}`, icon: "trash", key: DELETE_KEY, danger: true, run: () => clearLines(list) },
+  ];
+}
+
+/** Several lines picked: how many, and what can be done to all of them, as renderBulk has it for captures. */
+function renderScratchBulk() {
+  const list = pickedLines();
+  const d = document.createElement("div");
+  d.className = "bulk";
+  const head = document.createElement("div");
+  head.className = "bulk-head";
+  const h = document.createElement("h2");
+  h.textContent = `${list.length} selected`;
+  const clear = document.createElement("button");
+  clear.type = "button";
+  clear.className = "clear";
+  clear.textContent = "Clear";
+  clear.setAttribute("aria-keyshortcuts", "Escape");
+  clear.addEventListener("click", () => clearPicked());
+  head.append(h, clear);
+  const hint = document.createElement("p");
+  hint.className = "bulk-note";
+  hint.textContent = list.length > SCRATCH_IDS_MAX
+    ? `Changes are made on your phone. Merge takes up to ${SCRATCH_IDS_MAX} lines.`
+    : "Changes are made on your phone.";
+  d.append(head, hint, itemsToolbar(scratchBulkItems(list)));
+  el.detail.replaceChildren(d);
+  el.detail.scrollTop = 0;
+  setTabTitle(null);
+}
+
+/** The open line's words as a field in place: Enter or leaving it keeps them, Escape puts them back. */
+function editLine(l) {
+  if (!lineEditable(l) || el.detail.querySelector(".inline-edit")) return;
+  const host = el.detail.querySelector("h2");
+  if (!host) return;
+  const input = document.createElement("input");
+  input.className = "inline-edit title-edit";
+  input.value = l.text;
+  input.setAttribute("aria-label", "Line");
+  let done = false;
+  const finish = (save, { refocus = false } = {}) => {
+    if (done) return;
+    const text = scratchEdited(input.value);
+    // The phone refuses a longer one (DesktopScratch.MAX_TEXT); said here rather than lost there.
+    if (save && text.length > SCRATCH_MAX) {
+      toast("That line is too long to send.");
+      return;
+    }
+    done = true;
+    // Out of the way first, so the panel is drawn again under nobody's typing.
+    host.replaceChildren(marked(l.text, scratchWords()));
+    // Nothing left is no edit, as on the phone: the line stays as it was.
+    if (save && text && text !== l.text) {
+      sendScratch(scratchEditOps("edit", { id: l.id, text }), () => "Edited", { refocus });
+    } else {
+      showLinePanel();
+      if (refocus) focusOpenLine();
+    }
+  };
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      finish(false, { refocus: true });
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      finish(true, { refocus: true });
+    }
+  });
+  input.addEventListener("blur", () => finish(true));
+  host.replaceChildren(input);
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+
+/** Remind: the time form captures use, without how often, since a line comes back once. */
+function timeLine(l) {
+  if (!lineEditable(l)) return;
+  timeForm({ once: true, start: l.returnAt, onSet: (at) => setLineTime(l, at) });
+}
+
+function setLineTime(l, at) {
+  if (!lineEditable(l)) return;
+  sendScratch(scratchEditOps("time", { id: l.id, at }), () => (at === null ? "Time removed" : "Time set"));
+}
+
+function keepLines(list, value) {
+  const ids = list.filter((l) => lineEditable(l) && l.kept !== value).map((l) => l.id);
+  if (!ids.length) return;
+  sendScratch(scratchEditOps("keep", { ids, value }), (n) => (value
+    ? (n === 1 ? "Kept" : `${n} kept`)
+    : (n === 1 ? "No longer kept" : `${n} no longer kept`)));
+}
+
+function clearLines(list) {
+  list = list.filter(lineEditable);
+  if (!list.length) return;
+  moveOffLines(list);
+  sendScratch(scratchEditOps("clear", { ids: list.map((l) => l.id) }), (n) => (n === 1 ? "Cleared" : `${n} cleared`));
+}
+
+function convertLines(list) {
+  list = list.filter(lineEditable);
+  if (!list.length) return;
+  moveOffLines(list);
+  sendScratch(scratchEditOps("convert", { ids: list.map((l) => l.id) }), (n) => (n === 1 ? "Made a capture" : `Made ${n} captures`));
+}
+
+function todoLines(list) {
+  list = list.filter(lineEditable);
+  if (!list.length) return;
+  moveOffLines(list);
+  sendScratch(scratchEditOps("todo", { ids: list.map((l) => l.id) }), (n) => (n === 1 ? "Sent to To-do" : `${n} sent to To-do`));
+}
+
+function mergeLines(list) {
+  list = list.filter(lineEditable);
+  if (list.length < 2) {
+    toast("Select two or more lines to merge.");
+    return;
+  }
+  if (list.length > SCRATCH_IDS_MAX) {
+    toast(`Merge takes up to ${SCRATCH_IDS_MAX} lines.`);
+    return;
+  }
+  moveOffLines(list);
+  sendScratch(scratchEditOps("merge", { ids: list.map((l) => l.id) }), () => "Merged into one capture");
+}
+
+/**
+ * Before [list] leaves the view: the open line becomes the one after them, or
+ * the one before when they were last, and nothing stays picked.
+ */
+function moveOffLines(list) {
+  const gone = new Set(list.map((l) => l.key));
+  picked.clear();
+  if (!gone.has(state.selectedId)) return;
+  const keys = scratchShown.map((l) => l.key);
+  const last = Math.max(...keys.map((k, i) => (gone.has(k) ? i : -1)));
+  const after = keys.slice(last + 1).find((k) => !gone.has(k));
+  const before = keys.slice(0, last).reverse().find((k) => !gone.has(k));
+  state.selectedId = after ?? before ?? null;
+}
+
+/** The open line's row takes the focus, so J, K and the keys carry on from it. */
+function focusOpenLine() {
+  if (state.selectedId) el.list.querySelector(`[data-id="${CSS.escape(state.selectedId)}"]`)?.focus();
+}
+
+/** Refusals from the phone, in words; one not listed reads as the general one. */
+const SCRATCH_REFUSED = {
+  nolist: "Couldn't send. No To-do list on your phone.",
+  large: "That line is too long to send.",
+  missing: "That line is already gone from your phone.",
+};
+
+/**
+ * Sends [ops] (scratchEditOps), each as an edit of its own, a moment apart
+ * for the relay's pace. Each shows at once on top of the phone's list, and is
+ * taken back if the relay cannot take it or the phone refuses it. [before] is
+ * lines no longer shown that an op names (an Undo of Clear brings them back).
+ * Says [message](lines sent), with Undo when every op sent has one. True once
+ * the relay has taken at least one.
+ */
+async function sendScratch(ops, message, { undo = false, before = [], refocus = null } = {}) {
+  if (!opened || !ops.length) return false;
+  if (opened.paused || opened.stale) {
+    toast(opened.stale ? STALE : PAUSED);
+    return false;
+  }
+  const target = opened;
+  // Whether the person was at the list or the panel: the focus goes back to
+  // the open line there. An edit says for itself, since leaving its field
+  // for somewhere else saves it too.
+  const atList = refocus ?? (el.list.contains(document.activeElement) || el.detail.contains(document.activeElement) || document.activeElement === document.body);
+  const lines = new Map([...before, ...liveScratch(shownScratch(), Date.now())].map((l) => [l.id, l]));
+  const sent = [];
+  for (const op of ops) {
+    if (sent.length) await sleep(250);
+    if (opened !== target) return false;
+    const ids = Number.isSafeInteger(op.id) ? [op.id] : op.ids;
+    const was = ids.map((id) => lines.get(id)).filter(Boolean).map(({ pending, key, ...l }) => l);
+    const computer = opened.computer ?? null;
+    const change = { format: 1, id: crypto.randomUUID(), at: Date.now(), ops: [op] };
+    const entry = { id: change.id, captureId: null, ops: change.ops, before: was, at: change.at, collected: false };
+    scratchSending.set(change.id, entry);
+    redrawScratch(atList);
+    let relayId;
+    try {
+      relayId = await relay.send(opened.relayToken, await sealChange(opened.key, change, undefined, computer));
+    } catch (e) {
+      // The library was closed meanwhile: nothing of it to put back or say.
+      if (opened !== target) return false;
+      scratchSending.delete(change.id);
+      redrawScratch(atList);
+      toast(e.message ?? "That change could not be sent.");
+      break;
+    }
+    if (opened !== target) return false;
+    scratchSending.delete(change.id);
+    pendingEdits.set(change.id, { ...entry, relayId, ...(computer ? { g: computer.g } : {}) });
+    // Sealed for the key before a move that came while it was being sent.
+    if (computer && computer !== opened.computer) sync.resendStale();
+    sent.push(entry);
+  }
+  if (!sent.length) return false;
+  watchDelivery();
+  updateSync();
+  redrawScratch(atList);
+  if (undo) {
+    toast("Undone");
+    return true;
+  }
+  const count = sent.reduce((n, e) => n + (e.ops[0].ids?.length ?? 1), 0);
+  const said = message(count) + (sent.length < ops.length ? ". Some were not sent." : "");
+  const backs = sent.map((e) => scratchUndoOps(e.ops[0], e.before, Date.now()));
+  const back = backs.every((b) => b?.length) ? backs.flat() : null;
+  toast(said, back ? { label: "Undo", run: () => sendScratch(back, message, { undo: true, before: sent.flatMap((e) => e.before) }) } : null);
+  return true;
+}
+
+/** The sidebar's count and, on Scratch, the list and its panel, drawn again; the focus back on the open line when it was there. */
+function redrawScratch(refocus = false) {
+  if (!opened) return;
+  renderNav();
+  if (state.view.kind !== "scratch") return;
+  refresh({ keepSelection: true });
+  if (refocus && !editorOpen()) focusOpenLine();
+}
+
+/** The phone's answer to a change to its lines: kept as shown until its next list, or taken back with a word why. */
+function settleScratchChange(edit, result) {
+  if (result.refused) {
+    toast(own(SCRATCH_REFUSED, result.refused) ?? "Your phone did not apply that change.");
+    return;
+  }
+  scratchSettled.push(edit);
 }
 
 el.scratchAdd.addEventListener("submit", (event) => {
@@ -2852,7 +3326,7 @@ async function libraryRecord(target) {
     name: target.name,
     smartCollections: target.manifest.smartCollections,
     captures,
-    ...(Array.isArray(target.manifest.scratch) ? { scratch: target.manifest.scratch } : {}),
+    ...scratchToKeep(target.manifest),
     feed: { seq: sync.feed.seq, since: sync.feed.since, n: sync.feed.n, ...(Number.isFinite(sync.feed.refusedFrom) ? { refusedFrom: sync.feed.refusedFrom } : {}), ...(Number.isFinite(sync.feed.heardAt) ? { heardAt: sync.feed.heardAt } : {}) },
     thumbs: [...thumbOnly],
     paused: !!target.paused,
@@ -2896,7 +3370,7 @@ async function openFromCache(saved) {
       captures: payload.captures,
       smartCollections: payload.smartCollections ?? [],
       // Kept only once the phone sent its lines: a library from before has none.
-      ...(Array.isArray(payload.scratch) ? { scratch: decodeScratch(payload.scratch) } : {}),
+      ...scratchFromKept(payload),
     },
     key: saved.key,
     relayToken: saved.relayToken ?? null,
@@ -3109,7 +3583,7 @@ el.sort.addEventListener("change", () => {
 el.layoutList.addEventListener("click", () => setLayout("list"));
 el.layoutGrid.addEventListener("click", () => setLayout("grid"));
 el.clear.addEventListener("click", () => {
-  Object.assign(state, { query: "", filter: "ALL", range: "ANY", source: "" });
+  Object.assign(state, { query: "", filter: "ALL", range: "ANY", source: "", scratchFilter: "ALL" });
   el.search.value = "";
   refresh({ keepSelection: true });
 });
@@ -3128,7 +3602,9 @@ function setLayout(layout) {
 
 function renderNav() {
   const now = Date.now();
-  const cat = catalog(opened.manifest, now);
+  // Scratch counted as shown: a line cleared from here is gone from the count at once.
+  const manifest = Array.isArray(opened.manifest.scratch) ? { ...opened.manifest, scratch: shownScratch(now) } : opened.manifest;
+  const cat = catalog(manifest, now);
   const groups = [
     { heading: null, items: cat.places },
     { heading: "Your collections", items: cat.collections },
@@ -3265,7 +3741,7 @@ function showView(view) {
   state.view = view;
   // A new place starts unfiltered, as the app's shelves do. The words stay:
   // someone searching across views is looking for one thing.
-  Object.assign(state, { filter: "ALL", range: "ANY", source: "" });
+  Object.assign(state, { filter: "ALL", range: "ANY", source: "", scratchFilter: "ALL" });
   markNav();
   refresh();
   el.list.scrollTop = 0;
@@ -3286,6 +3762,7 @@ function refresh({ keepSelection = false } = {}) {
   // Scratch has its own field instead of the chips and the list's tools.
   el.side.classList.toggle("scratch-view", scratchView);
   el.scratchAdd.hidden = !scratchView;
+  if (!scratchView) el.scratchChips.hidden = true;
   if (scratchView) {
     refreshScratch({ keepSelection });
     return;
@@ -3532,7 +4009,8 @@ function togglePick(c, { seed = false } = {}) {
 
 function showPicked() {
   markSelected();
-  if (picked.size > 1) renderBulk();
+  if (state.view.kind === "scratch") showLinePanel();
+  else if (picked.size > 1) renderBulk();
   else {
     const open = byId.get(state.selectedId);
     if (open) renderDetail(open);
@@ -3543,6 +4021,10 @@ function clearPicked() {
   if (!picked.size) return false;
   picked.clear();
   markSelected();
+  if (state.view.kind === "scratch") {
+    showLinePanel();
+    return true;
+  }
   const open = byId.get(state.selectedId);
   if (open) renderDetail(open);
   return true;
@@ -3580,8 +4062,10 @@ function bulkItems(list, changeable) {
 // A right-click on a row: its menu, or the selection's when it is one of them.
 el.list.addEventListener("contextmenu", (event) => {
   const node = event.target.closest("[data-id]");
-  const c = node && byId.get(node.dataset.id);
-  if (!c) return;
+  // On Scratch, a line's own menu, only where lines can be changed from here.
+  const line = node && state.view.kind === "scratch" ? scratchLineFor(node.dataset.id) : null;
+  const c = node && !line && byId.get(node.dataset.id);
+  if (!c && !lineEditable(line)) return;
   event.preventDefault();
   let { clientX: x, clientY: y } = event;
   if (!x && !y) {
@@ -3594,6 +4078,18 @@ el.list.addEventListener("contextmenu", (event) => {
     if (event.buttons) addEventListener("pointerup", () => setTimeout(() => contextMenu(x, y, items)), { once: true });
     else contextMenu(x, y, items);
   };
+  if (line) {
+    if (picked.size > 1 && picked.has(line.key)) {
+      show(scratchBulkItems(pickedLines()));
+      return;
+    }
+    if (picked.size || state.selectedId !== line.key) {
+      picked.clear();
+      selectLine(line.key, { scroll: false });
+    }
+    show(lineItems(line));
+    return;
+  }
   if (picked.size > 1 && picked.has(c.id)) {
     const list = pickedCaptures();
     show(bulkItems(list, list.filter(editable)));
@@ -3742,6 +4238,16 @@ document.addEventListener("keydown", (event) => {
     target instanceof HTMLSelectElement || target?.isContentEditable || el.compose.open || el.keys.open || el.lightbox.open ||
     unlinkDialog.open || !!document.querySelector(".menu:popover-open, .device-menu:popover-open");
   if (event.ctrlKey || event.metaKey) {
+    // On Scratch, every line shown, where lines can be changed from here.
+    if ((event.key === "a" || event.key === "A") && !typing && state.view.kind === "scratch") {
+      if (!scratchEditable()) return;
+      event.preventDefault();
+      picked.clear();
+      for (const l of scratchShown) if (lineEditable(l)) picked.add(l.key);
+      if (picked.size < 2) picked.clear();
+      showPicked();
+      return;
+    }
     if ((event.key === "a" || event.key === "A") && !typing && shown.length) {
       event.preventDefault();
       picked.clear();
@@ -3791,15 +4297,7 @@ function shortcut(event) {
     return true;
   }
   if (key === "Escape") return clearPicked();
-  // A line on Scratch is read here and copied, nothing more.
-  if (state.view.kind === "scratch") {
-    const line = scratchLineFor(state.selectedId);
-    if ((key === "c" || key === "C") && line) {
-      copyNow(line.text, "Copied the text");
-      return true;
-    }
-    return false;
-  }
+  if (state.view.kind === "scratch") return scratchShortcut(key);
   const list = targets();
   if (!list.length) return false;
   // Several picked act together; renaming and notes are for the open one.
@@ -3862,6 +4360,58 @@ function shortcut(event) {
       if (f) openLightbox(open, f);
       return !!f;
     }
+    default:
+      return false;
+  }
+}
+
+/**
+ * Single letters on Scratch. A line is always copied; the rest only where the
+ * phone takes changes to its lines, on the open line or every line picked,
+ * with the capture's key where the meaning is the same.
+ */
+function scratchShortcut(key) {
+  const open = scratchLineFor(state.selectedId);
+  const k = key.length === 1 ? key.toLowerCase() : key;
+  if (k === "c") {
+    const list = picked.size > 1 ? pickedLines() : open ? [open] : [];
+    if (list.length) copyNow(list.map((l) => l.text).join("\n"), list.length > 1 ? `Copied ${list.length} lines` : "Copied the text");
+    return !!list.length;
+  }
+  if (!scratchEditable()) return false;
+  const list = lineTargets();
+  const one = picked.size < 2 && lineEditable(open) ? open : null;
+  switch (k) {
+    case "x":
+      if (lineEditable(open)) togglePickLine(open);
+      return lineEditable(open);
+    case "e":
+      if (one) editLine(one);
+      return !!one;
+    case "t":
+      if (one) timeLine(one);
+      return !!one;
+    case "o": {
+      const link = one ? scratchLink(one.text) : null;
+      if (link) window.open(link, "_blank", "noopener,noreferrer");
+      return !!link;
+    }
+    case "p":
+      if (list.length) keepLines(list, !list.every((l) => l.kept));
+      return !!list.length;
+    case "Delete":
+    case "Backspace":
+      clearLines(list);
+      return !!list.length;
+    case "s":
+      convertLines(list);
+      return !!list.length;
+    case "g":
+      if (list.length) mergeLines(list);
+      return !!list.length;
+    case "d":
+      todoLines(list);
+      return !!list.length;
     default:
       return false;
   }
