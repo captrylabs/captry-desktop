@@ -518,6 +518,9 @@
     .nav-foot .nav-item { color: var(--muted); font-size: 14px; }
     .nav-foot .nav-item:hover { color: var(--ink); }
     .nav-foot kbd { min-width: 0; }
+    /* Lined up with the Shortcuts words above it: the row's 10px padding, its 18px icon and 10px gap. */
+    .nav-version { display: block; width: fit-content; margin: 0 0 0 38px; color: color-mix(in srgb, var(--muted) 80%, transparent); font-size: 12px; line-height: 1.4; text-decoration: none; }
+    .nav-version:hover { color: var(--muted); text-decoration: underline; }
     .nav-group + .nav-group { margin-top: 14px; }
     .nav-group h2 { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: color-mix(in srgb, var(--muted) 80%, transparent); margin: 6px 10px 4px; }
     .nav-icon { flex: none; display: grid; place-items: center; width: 18px; color: var(--muted); }
@@ -662,17 +665,28 @@
     .bulk form input { flex: 1; min-width: 180px; }
 
     /* The shortcut sheet. */
-    dialog#keys { width: min(560px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); color: var(--ink); }
+    /* Two columns that fit a laptop window whole; the title bar and the search
+       strip stay put, and only the middle scrolls when the window is too small. */
+    dialog#keys { width: min(780px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); color: var(--ink); }
     dialog#keys::backdrop { background: rgba(8, 11, 31, 0.55); }
-    dialog#keys form { padding: 20px; }
-    dialog#keys h2 { margin: 0 0 12px; font-size: 20px; font-weight: 650; }
+    dialog#keys form { display: flex; flex-direction: column; max-height: calc(100vh - 34px); }
+    .keys-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 16px 20px 14px; border-bottom: 1px solid var(--line); }
+    dialog#keys h2 { margin: 0; font-size: 20px; font-weight: 650; }
+    .keys-esc { margin-left: auto; color: var(--muted); font-size: 13px; }
+    .keys-body { flex: 1 1 auto; min-height: 0; overflow: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; padding: 4px 20px 18px; }
     dialog#keys h3 { margin: 16px 0 6px; font-size: 13px; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
-    dialog#keys dl { display: grid; grid-template-columns: 11em 1fr; gap: 6px 16px; margin: 0; }
-    dialog#keys dt { white-space: nowrap; }
-    dialog#keys dd { margin: 0; color: var(--muted); }
-    dialog#keys .buttons { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
-    .release { color: var(--muted); font-size: 13px; text-decoration: none; }
-    .release:hover { color: var(--ink); text-decoration: underline; }
+    dialog#keys dl { margin: 0; }
+    /* The words lead and the keys sit at the row's end; the markup keeps the keys as the term. */
+    .keys-body dl > div { display: flex; align-items: center; gap: 16px; padding: 3px 0; }
+    .keys-body dt { order: 1; margin-left: auto; white-space: nowrap; }
+    .keys-body dd { margin: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .keys-foot { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 12px 20px 14px; border-top: 1px solid var(--line); background: var(--well); border-radius: 0 0 16px 16px; }
+    dialog#keys .keys-foot h3 { margin: 0; }
+    .keys-foot dl { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+    .keys-foot kbd { background: var(--paper); cursor: help; }
+    /* Each operator's meaning is its key's tooltip; it stays here for screen readers. */
+    .keys-foot dd { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    @media (max-width: 640px) { .keys-body { grid-template-columns: 1fr; } .keys-esc { display: none; } .keys-head > button { margin-left: auto; } }
     kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; background: var(--well); font: 600 12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; text-align: center; }
     .row.done .row-title { text-decoration: line-through; color: var(--muted); }
     .row-text { flex: 1; min-width: 0; }
@@ -1073,52 +1087,62 @@
 
   <dialog id="keys" aria-labelledby="keys-title">
     <form method="dialog">
-      <h2 id="keys-title">Keyboard shortcuts</h2>
-      <h3>Moving around</h3>
-      <dl>
-        <dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>Next and previous capture</dd>
-        <dt><kbd>/</kbd></dt><dd>Search</dd>
-        <dt><kbd>N</kbd></dt><dd>New capture, or a new line on Scratch</dd>
-        <dt><kbd>?</kbd></dt><dd>These shortcuts</dd>
-        <dt><kbd>[</kbd></dt><dd>Show or hide the sidebar</dd>
-      </dl>
-      <h3>The open capture</h3>
-      <dl>
-        <dt><kbd>E</kbd></dt><dd>Edit note</dd>
-        <dt><kbd>R</kbd></dt><dd>Rename</dd>
-        <dt><kbd>P</kbd></dt><dd>Pin or unpin</dd>
-        <dt><kbd>A</kbd></dt><dd>Archive or unarchive</dd>
-        <dt><kbd>L</kbd></dt><dd>Add to collection</dd>
-        <dt><kbd class="del">Delete</kbd></dt><dd>Move to Trash</dd>
-        <dt><kbd>C</kbd></dt><dd>Copy text</dd>
-        <dt><kbd>M</kbd></dt><dd>Copy as Markdown</dd>
-        <dt><kbd>O</kbd></dt><dd>Open source</dd>
-      </dl>
-      <h3>Pictures</h3>
-      <dl>
-        <dt><kbd>V</kbd></dt><dd>Open the pictures full screen</dd>
-        <dt><kbd>Space</kbd></dt><dd>Play or pause a voice note</dd>
-        <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous and next picture</dd>
-        <dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Zoom in, out, and fit</dd>
-      </dl>
-      <h3>Search</h3>
-      <dl>
-        <dt><kbd>type:image</kbd></dt><dd>Also voice, link, note, or a type like receipt</dd>
-        <dt><kbd>in:groceries</kbd></dt><dd>In a collection</dd>
-        <dt><kbd>from:amazon</kbd></dt><dd>From a site or app</dd>
-        <dt><kbd>is:pinned</kbd></dt><dd>Pinned only</dd>
-        <dt><kbd>-word</kbd></dt><dd>Leave out captures with that word</dd>
-      </dl>
-      <h3>Several at once</h3>
-      <dl>
-        <dt><kbd class="mod">Ctrl</kbd> + click</dt><dd>Add or remove one</dd>
-        <dt><kbd>Shift</kbd> + click</dt><dd>Select a range</dd>
-        <dt><kbd>X</kbd></dt><dd>Add or remove the open one</dd>
-        <dt><kbd class="mod">Ctrl</kbd> <kbd>A</kbd></dt><dd>Select everything shown</dd>
-        <dt><kbd>Esc</kbd></dt><dd>Clear the selection</dd>
-      </dl>
-      <p class="hint" style="color: var(--muted); font-size: 14px; margin: 14px 0 0;">P, A, L, Delete and M work on everything selected. Drag captures onto a collection, Pinned or Archive to file them there.</p>
-      <div class="buttons"><a id="release" class="release" href="../privacy/#verify" target="_blank" rel="noopener" title="Check this page is a published release"></a><button class="button primary" value="close">Done</button></div>
+      <div class="keys-head">
+        <h2 id="keys-title">Keyboard shortcuts</h2>
+        <span class="keys-esc" aria-hidden="true"><kbd>Esc</kbd> to close</span>
+        <button id="keys-x" class="icon-button" value="close" aria-label="Close" aria-keyshortcuts="Escape" autofocus><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <div class="keys-body">
+        <div class="keys-col">
+          <h3>Moving around</h3>
+          <dl>
+            <div><dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>Next and previous capture</dd></div>
+            <div><dt><kbd>/</kbd></dt><dd>Search</dd></div>
+            <div><dt><kbd>N</kbd></dt><dd>New capture, or a new line on Scratch</dd></div>
+            <div><dt><kbd>?</kbd></dt><dd>These shortcuts</dd></div>
+            <div><dt><kbd>[</kbd></dt><dd>Show or hide the sidebar</dd></div>
+          </dl>
+          <h3>Pictures and sound</h3>
+          <dl>
+            <div><dt><kbd>V</kbd></dt><dd>Open the pictures full screen</dd></div>
+            <div><dt><kbd>Space</kbd></dt><dd>Play or pause a voice note</dd></div>
+            <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous and next picture</dd></div>
+            <div><dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Zoom in, out, and fit</dd></div>
+          </dl>
+          <h3>Several at once</h3>
+          <dl>
+            <div><dt><kbd class="mod">Ctrl</kbd> + click</dt><dd>Add or remove one</dd></div>
+            <div><dt><kbd>Shift</kbd> + click</dt><dd>Select a range</dd></div>
+            <div><dt><kbd>X</kbd></dt><dd>Add or remove the open one</dd></div>
+            <div><dt><kbd class="mod">Ctrl</kbd> <kbd>A</kbd></dt><dd>Select everything shown</dd></div>
+            <div><dt><kbd>Esc</kbd></dt><dd>Clear the selection</dd></div>
+          </dl>
+        </div>
+        <div class="keys-col">
+          <h3>The open capture</h3>
+          <dl>
+            <div><dt><kbd>E</kbd></dt><dd>Edit note</dd></div>
+            <div><dt><kbd>R</kbd></dt><dd>Rename</dd></div>
+            <div><dt><kbd>P</kbd></dt><dd>Pin or unpin</dd></div>
+            <div><dt><kbd>A</kbd></dt><dd>Archive or unarchive</dd></div>
+            <div><dt><kbd>L</kbd></dt><dd>Add to collection</dd></div>
+            <div><dt><kbd class="del">Delete</kbd></dt><dd>Move to Trash</dd></div>
+            <div><dt><kbd>C</kbd></dt><dd>Copy text</dd></div>
+            <div><dt><kbd>M</kbd></dt><dd>Copy as Markdown</dd></div>
+            <div><dt><kbd>O</kbd></dt><dd>Open source</dd></div>
+          </dl>
+        </div>
+      </div>
+      <div class="keys-foot">
+        <h3 id="keys-search">Search words</h3>
+        <dl aria-labelledby="keys-search">
+          <div><dt><kbd title="Also voice, link, note, or a type like receipt">type:image</kbd></dt><dd>Also voice, link, note, or a type like receipt</dd></div>
+          <div><dt><kbd title="In a collection">in:groceries</kbd></dt><dd>In a collection</dd></div>
+          <div><dt><kbd title="From a site or app">from:amazon</kbd></dt><dd>From a site or app</dd></div>
+          <div><dt><kbd title="Pinned only">is:pinned</kbd></dt><dd>Pinned only</dd></div>
+          <div><dt><kbd title="Leave out captures with that word">-word</kbd></dt><dd>Leave out captures with that word</dd></div>
+        </dl>
+      </div>
     </form>
   </dialog>
 
@@ -1201,20 +1225,20 @@
   <script type="importmap">
     {
       "integrity": {
-        "/desktop/library-format.js?v=92": "sha384-2S2QIC+qEhVVQq//Bb+W4WhNRvpywWRaU1m54yVik8isdId4k68LBEF2dQ5ETPau",
-        "/desktop/library.js?v=92": "sha384-tIKZ2tfebGJorodvzeByctqMlcv+AJYtaVaSIfHXtd9gcLMW1rlqR+J/X6WrVWfM",
-        "/desktop/list-lines.js?v=92": "sha384-9L1YWGQUzEnCzOMdojYljwo/NEOXCfS0umS5madoBPSFPC8wDFW4ifwizNhTRFJI",
-        "/desktop/note-editor.js?v=92": "sha384-Fv73w158aEMfOxuf++NGhcld70Gqt+ntghXJH2nMxHAuSyv1+crWG/ozQVbsyiMf",
-        "/desktop/note-markup.js?v=92": "sha384-MCjSsmT5Njp0HDaNbGqSMGvf2Dov63f79vHIOo6+eatQpBmZXTk0eQPZJm4LNgrV",
-        "/desktop/pair.js?v=92": "sha384-FvfnWTzqiC4Ib9AS5ODKAz8nhQcQqvjrrdquRso2V1GMZe377SB+wfPk56mnQ1kv",
-        "/desktop/qr.js?v=92": "sha384-x324SkS85R46f5hvb/mSHEXyqjh9mAAt7/dQYcxAKJkRZd3LLn+KL6pfwZx4a9lA",
-        "/desktop/relay.js?v=92": "sha384-Zl7s6kxQxu3ZdUgOR2ddLXgLtF10Y4W/Vqv5oaU6huF0qQtvI7tHIg6v6yaO6ZtM",
-        "/desktop/store.js?v=92": "sha384-Bvgpfqn1GBDRwcr+aiIlwoKb2rEcTGK4gfQzYLOJ44Vhl23Aliu9FoDAZobhBpOk",
-        "/desktop/sync.js?v=92": "sha384-oOmdWOR64nEusdBa9jfP7XJCGvFuTeTJ9T4P0gq1MCem+6jczc2XZ9UcWNrHKGmx",
-        "/desktop/viewer.js?v=92": "sha384-nhC2uNm7lG6E40t/dxlH/se5+9kAoR9/HN0qLTrNP4myXJicES8RyAgKRao0Cav2"
+        "/desktop/library-format.js?v=93": "sha384-2S2QIC+qEhVVQq//Bb+W4WhNRvpywWRaU1m54yVik8isdId4k68LBEF2dQ5ETPau",
+        "/desktop/library.js?v=93": "sha384-0cGcsO5G6fmrlg6nGLt3Gbe9zmbW48tE+xqoj42I3XZnSz8x6Sm5aZJ+rKNr9ojL",
+        "/desktop/list-lines.js?v=93": "sha384-9L1YWGQUzEnCzOMdojYljwo/NEOXCfS0umS5madoBPSFPC8wDFW4ifwizNhTRFJI",
+        "/desktop/note-editor.js?v=93": "sha384-YGKYX/5RbhqV7rDZwNrVDpwI8ZUkHuoe93M13635TKh1PJ5RActPwCnEyD69ptW9",
+        "/desktop/note-markup.js?v=93": "sha384-MCjSsmT5Njp0HDaNbGqSMGvf2Dov63f79vHIOo6+eatQpBmZXTk0eQPZJm4LNgrV",
+        "/desktop/pair.js?v=93": "sha384-FvfnWTzqiC4Ib9AS5ODKAz8nhQcQqvjrrdquRso2V1GMZe377SB+wfPk56mnQ1kv",
+        "/desktop/qr.js?v=93": "sha384-x324SkS85R46f5hvb/mSHEXyqjh9mAAt7/dQYcxAKJkRZd3LLn+KL6pfwZx4a9lA",
+        "/desktop/relay.js?v=93": "sha384-Zl7s6kxQxu3ZdUgOR2ddLXgLtF10Y4W/Vqv5oaU6huF0qQtvI7tHIg6v6yaO6ZtM",
+        "/desktop/store.js?v=93": "sha384-NqM6U2xtChsQKfBxxuKKosUUQj9k0YjieWbzWrD+3jR7AZk1h0FeE7QwJU2w9YPy",
+        "/desktop/sync.js?v=93": "sha384-9BD/NypbgYMN976kWWj3zILOBMlrhpFTCPnw29PTZhY5n+YOopao+87nIKUWS1Va",
+        "/desktop/viewer.js?v=93": "sha384-v7KoNUakt0EUL+iXZrat2AcoW4uPfOcraXVOEqfvnrbzh3H0U0gWYxuZ0xQ+Pe6L"
       }
     }
   </script>
-  <script type="module" src="./viewer.js?v=92" integrity="sha384-nhC2uNm7lG6E40t/dxlH/se5+9kAoR9/HN0qLTrNP4myXJicES8RyAgKRao0Cav2"></script>
+  <script type="module" src="./viewer.js?v=93" integrity="sha384-v7KoNUakt0EUL+iXZrat2AcoW4uPfOcraXVOEqfvnrbzh3H0U0gWYxuZ0xQ+Pe6L"></script>
 </body>
 </html>

@@ -611,6 +611,16 @@ export function scratchClearing(line, now) {
   return words.startsWith("Clears") ? words : null;
 }
 
+/**
+ * The version a person sees for a release number: its tens and ones after
+ * "1.", so release 92 reads v1.9.2 and release 105 reads v1.10.5. The plain
+ * number stays what the address, releases.json and the tools use.
+ */
+export function versionOf(release) {
+  const n = Number(release);
+  return `v1.${Math.floor(n / 10)}.${n % 10}`;
+}
+
 export function sameView(a, b) {
   return a.kind === b.kind && a.name === b.name && a.type === b.type && a.source === b.source;
 }

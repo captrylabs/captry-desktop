@@ -10,7 +10,7 @@
 // DOM in it, and keeping in step with the phone in sync.js, likewise. This
 // file is only the page.
 
-import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, decodeScratch, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64 } from "./library-format.js?v=92";
+import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, decodeScratch, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64 } from "./library-format.js?v=93";
 import {
   FILTERS,
   RANGES,
@@ -37,15 +37,16 @@ import {
   scratchGroups,
   scratchClearing,
   scratchTimeLeft,
-} from "./library.js?v=92";
-import * as lines from "./list-lines.js?v=92";
-import * as markup from "./note-markup.js?v=92";
-import { noteEditor } from "./note-editor.js?v=92";
-import * as store from "./store.js?v=92";
-import * as relay from "./relay.js?v=92";
-import * as pair from "./pair.js?v=92";
-import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=92";
-import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=92";
+  versionOf,
+} from "./library.js?v=93";
+import * as lines from "./list-lines.js?v=93";
+import * as markup from "./note-markup.js?v=93";
+import { noteEditor } from "./note-editor.js?v=93";
+import * as store from "./store.js?v=93";
+import * as relay from "./relay.js?v=93";
+import * as pair from "./pair.js?v=93";
+import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=93";
+import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=93";
 
 const PAGE = 150;
 /** The longest note the phone takes from here (DesktopChanges.MAX_TEXT). */
@@ -3184,6 +3185,20 @@ function renderNav() {
   keys.append(keysIcon, keysName, keysKey);
   keys.addEventListener("click", () => openKeys());
   foot.append(keys);
+  // Under it, which version this page is, always in view. It leads to the
+  // page that shows how to check it, and its title keeps the plain release
+  // number, which is what the public list goes by.
+  if (RELEASE) {
+    const version = document.createElement("a");
+    version.className = "nav-version";
+    version.href = "../privacy/#verify";
+    version.target = "_blank";
+    version.rel = "noopener";
+    version.textContent = versionOf(RELEASE);
+    version.title = `Check this page is a published release (release ${RELEASE})`;
+    version.setAttribute("aria-label", `Version ${versionOf(RELEASE).slice(1)}, release ${RELEASE}`);
+    foot.append(version);
+  }
   frag.append(foot);
   el.nav.replaceChildren(frag);
   markNav();
@@ -3881,8 +3896,6 @@ async function copyNow(text, done) {
 const RELEASE = new URL(import.meta.url).searchParams.get("v");
 
 function openKeys() {
-  const release = document.getElementById("release");
-  if (release && RELEASE) release.textContent = `Release ${RELEASE} · verify`;
   const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   for (const k of el.keys.querySelectorAll("kbd.mod")) k.textContent = mac ? "⌘" : "Ctrl";
   for (const k of el.keys.querySelectorAll("kbd.del")) k.textContent = mac ? "⌫" : "Delete";
