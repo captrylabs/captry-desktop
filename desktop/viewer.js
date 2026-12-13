@@ -10,7 +10,7 @@
 // DOM in it, and keeping in step with the phone in sync.js, likewise. This
 // file is only the page.
 
-import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, decodeScratch, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64 } from "./library-format.js?v=91";
+import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, decodeScratch, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64 } from "./library-format.js?v=92";
 import {
   FILTERS,
   RANGES,
@@ -37,15 +37,15 @@ import {
   scratchGroups,
   scratchClearing,
   scratchTimeLeft,
-} from "./library.js?v=91";
-import * as lines from "./list-lines.js?v=91";
-import * as markup from "./note-markup.js?v=91";
-import { noteEditor } from "./note-editor.js?v=91";
-import * as store from "./store.js?v=91";
-import * as relay from "./relay.js?v=91";
-import * as pair from "./pair.js?v=91";
-import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=91";
-import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=91";
+} from "./library.js?v=92";
+import * as lines from "./list-lines.js?v=92";
+import * as markup from "./note-markup.js?v=92";
+import { noteEditor } from "./note-editor.js?v=92";
+import * as store from "./store.js?v=92";
+import * as relay from "./relay.js?v=92";
+import * as pair from "./pair.js?v=92";
+import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=92";
+import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=92";
 
 const PAGE = 150;
 /** The longest note the phone takes from here (DesktopChanges.MAX_TEXT). */
@@ -75,6 +75,7 @@ const ICONS = {
   image: "M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15 9h.01",
   lines: "M5 7h14M5 12h14M5 17h9",
   inbox: "M4 13l2-8h12l2 8v6H4zM4 13h5l1 2h4l1-2h5",
+  keyboard: "M5 6.5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM7 10.5h.01M10.5 10.5h.01M14 10.5h.01M17 10.5h.01M8 14h8",
   lock: "M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3",
   sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z",
   tag: "M4 4h7l9 9-7 7-9-9zM8 8h.01",
@@ -167,7 +168,6 @@ const el = {
   close: $("close"),
   compose: $("compose"),
   newCapture: $("new-capture"),
-  keysOpen: $("keys-open"),
   composeText: $("compose-text"),
   composeImage: $("compose-image"),
   composePreview: $("compose-preview"),
@@ -627,7 +627,6 @@ function showOpened(previous) {
   el.app.hidden = false;
   el.close.hidden = false;
   el.newCapture.hidden = false;
-  el.keysOpen.hidden = false;
   const phone = opened.place?.name ?? "your phone";
   el.deviceName.textContent = phone;
   el.deviceMenuName.textContent = phone;
@@ -747,7 +746,6 @@ async function unpairedHere(oldToken, message = "Your phone reset its key. Pair 
   el.opener.hidden = false;
   el.close.hidden = true;
   el.newCapture.hidden = true;
-  el.keysOpen.hidden = true;
   history.replaceState(null, "", location.pathname);
   // Another tab may have paired again already: keep that one.
   const saved = await store.recall();
@@ -787,7 +785,6 @@ unlinkDialog.addEventListener("close", async () => {
   el.opener.hidden = false;
   el.close.hidden = true;
   el.newCapture.hidden = true;
-  el.keysOpen.hidden = true;
   history.replaceState(null, "", location.pathname);
   clearTimeout(persistTimer);
   // What this computer keeps is forgotten only when it is this pairing: a tab
@@ -848,7 +845,6 @@ tabs?.addEventListener("message", async (event) => {
     el.opener.hidden = false;
     el.close.hidden = true;
     el.newCapture.hidden = true;
-    el.keysOpen.hidden = true;
     history.replaceState(null, "", location.pathname);
     clearTimeout(persistTimer);
     // What this tab was still writing may have landed after the other tab
@@ -881,7 +877,6 @@ let composeImage = null; // { mimeType, bytes, url }
 let composeCollections = [];
 
 el.newCapture.addEventListener("click", () => openCompose());
-el.keysOpen.addEventListener("click", () => openKeys());
 
 /** Opens New capture, with words or a picture already in it when they came from somewhere. */
 async function openCompose({ text = "", file = null } = {}) {
@@ -3168,6 +3163,28 @@ function renderNav() {
     frag.append(section);
     el.viewSelect.append(optgroup);
   }
+  // The shortcuts, a click away for anyone who never presses ?: a quiet row
+  // at the sidebar's foot, below everything that is a place to go.
+  const foot = document.createElement("div");
+  foot.className = "nav-foot";
+  const keys = document.createElement("button");
+  keys.type = "button";
+  keys.className = "nav-item";
+  const keysIcon = document.createElement("span");
+  keysIcon.className = "nav-icon";
+  keysIcon.append(icon("keyboard"));
+  const keysName = document.createElement("span");
+  keysName.className = "nav-name";
+  keysName.textContent = "Shortcuts";
+  const keysKey = document.createElement("kbd");
+  keysKey.textContent = "?";
+  keysKey.setAttribute("aria-hidden", "true");
+  keys.setAttribute("aria-label", "Keyboard shortcuts");
+  keys.setAttribute("aria-keyshortcuts", "?");
+  keys.append(keysIcon, keysName, keysKey);
+  keys.addEventListener("click", () => openKeys());
+  foot.append(keys);
+  frag.append(foot);
   el.nav.replaceChildren(frag);
   markNav();
 }

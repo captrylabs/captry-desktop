@@ -511,6 +511,13 @@
     #app.nav-hidden .nav-toggle { color: var(--accent); }
 
     #nav { overflow: auto; padding: 10px 8px 24px; border-right: 1px solid var(--line); }
+    /* Shortcuts sits at the sidebar's foot: under a short list it rests at the bottom, and a long one scrolls beneath it. */
+    #nav:has(.nav-foot) { display: flex; flex-direction: column; padding-bottom: 0; }
+    #nav:has(.nav-foot) > * { flex: none; }
+    .nav-foot { position: sticky; bottom: 0; margin-top: auto; padding: 14px 0 8px; background: linear-gradient(to bottom, transparent, var(--paper) 14px); }
+    .nav-foot .nav-item { color: var(--muted); font-size: 14px; }
+    .nav-foot .nav-item:hover { color: var(--ink); }
+    .nav-foot kbd { min-width: 0; }
     .nav-group + .nav-group { margin-top: 14px; }
     .nav-group h2 { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: color-mix(in srgb, var(--muted) 80%, transparent); margin: 6px 10px 4px; }
     .nav-icon { flex: none; display: grid; place-items: center; width: 18px; color: var(--muted); }
@@ -545,9 +552,7 @@
     .layout button[aria-pressed="true"] { background: var(--selected); color: var(--ink); }
     #view-detail { color: var(--muted); font-size: 13px; margin: -6px 0 0; }
 
-    /* Beside New capture and as tall, so the shortcuts are a click away for anyone who never presses ?. */
-  #keys-open { flex: none; width: 40px; height: 40px; border-radius: 50%; }
-  #new-capture { position: relative; white-space: nowrap; height: 40px; padding: 0 16px 0 13px; border-radius: 999px; font-size: 14px; gap: 6px; }
+    #new-capture { position: relative; white-space: nowrap; height: 40px; padding: 0 16px 0 13px; border-radius: 999px; font-size: 14px; gap: 6px; }
     /* On a phone the + alone, so the header keeps its gutter. */
     @media (max-width: 520px) { #new-capture { width: 40px; padding: 0; justify-content: center; } #new-capture .new-label { display: none; } }
     /* A draft is waiting in New capture. */
@@ -922,7 +927,6 @@
         </button>
       </div>
     </div>
-    <button id="keys-open" class="icon-button" type="button" hidden aria-label="Keyboard shortcuts" data-tip="Keyboard shortcuts" data-key="?"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.7 9.5a2.4 2.4 0 1 1 3.5 2.2c-.8.4-1.2 1-1.2 1.8"/><path d="M12 16.6v.01"/></svg></button>
     <button id="new-capture" class="button primary" type="button" hidden aria-label="New capture" data-tip="New capture" data-key="N"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="new-label">New capture</span></button>
   </header>
 
@@ -1197,20 +1201,20 @@
   <script type="importmap">
     {
       "integrity": {
-        "/desktop/library-format.js?v=91": "sha384-2S2QIC+qEhVVQq//Bb+W4WhNRvpywWRaU1m54yVik8isdId4k68LBEF2dQ5ETPau",
-        "/desktop/library.js?v=91": "sha384-tIKZ2tfebGJorodvzeByctqMlcv+AJYtaVaSIfHXtd9gcLMW1rlqR+J/X6WrVWfM",
-        "/desktop/list-lines.js?v=91": "sha384-9L1YWGQUzEnCzOMdojYljwo/NEOXCfS0umS5madoBPSFPC8wDFW4ifwizNhTRFJI",
-        "/desktop/note-editor.js?v=91": "sha384-jPax4k+YnuINu2u2zOwTteGrQGPhZM7HuncCWaWl2p3SUbhDA/G+AZkLgPZehffN",
-        "/desktop/note-markup.js?v=91": "sha384-MCjSsmT5Njp0HDaNbGqSMGvf2Dov63f79vHIOo6+eatQpBmZXTk0eQPZJm4LNgrV",
-        "/desktop/pair.js?v=91": "sha384-FvfnWTzqiC4Ib9AS5ODKAz8nhQcQqvjrrdquRso2V1GMZe377SB+wfPk56mnQ1kv",
-        "/desktop/qr.js?v=91": "sha384-x324SkS85R46f5hvb/mSHEXyqjh9mAAt7/dQYcxAKJkRZd3LLn+KL6pfwZx4a9lA",
-        "/desktop/relay.js?v=91": "sha384-Zl7s6kxQxu3ZdUgOR2ddLXgLtF10Y4W/Vqv5oaU6huF0qQtvI7tHIg6v6yaO6ZtM",
-        "/desktop/store.js?v=91": "sha384-N0wrO4KziZP42NWe74N3PITsUUUugOWP7TjHKVHEswWNK4oo/OoZ9DchbDBbZLNb",
-        "/desktop/sync.js?v=91": "sha384-yAI6ltnf1q2gpc3goOdo9JExPU5C8CJBskYBFv+GJbE2cppYCwk7oQXo9rG18ih1",
-        "/desktop/viewer.js?v=91": "sha384-BEw6JY0TXKoGKW2CqHrAtZ1rX6lSOY6wotKNQNNEVdnGcDnu8UcVo90gde7YZMAa"
+        "/desktop/library-format.js?v=92": "sha384-2S2QIC+qEhVVQq//Bb+W4WhNRvpywWRaU1m54yVik8isdId4k68LBEF2dQ5ETPau",
+        "/desktop/library.js?v=92": "sha384-tIKZ2tfebGJorodvzeByctqMlcv+AJYtaVaSIfHXtd9gcLMW1rlqR+J/X6WrVWfM",
+        "/desktop/list-lines.js?v=92": "sha384-9L1YWGQUzEnCzOMdojYljwo/NEOXCfS0umS5madoBPSFPC8wDFW4ifwizNhTRFJI",
+        "/desktop/note-editor.js?v=92": "sha384-Fv73w158aEMfOxuf++NGhcld70Gqt+ntghXJH2nMxHAuSyv1+crWG/ozQVbsyiMf",
+        "/desktop/note-markup.js?v=92": "sha384-MCjSsmT5Njp0HDaNbGqSMGvf2Dov63f79vHIOo6+eatQpBmZXTk0eQPZJm4LNgrV",
+        "/desktop/pair.js?v=92": "sha384-FvfnWTzqiC4Ib9AS5ODKAz8nhQcQqvjrrdquRso2V1GMZe377SB+wfPk56mnQ1kv",
+        "/desktop/qr.js?v=92": "sha384-x324SkS85R46f5hvb/mSHEXyqjh9mAAt7/dQYcxAKJkRZd3LLn+KL6pfwZx4a9lA",
+        "/desktop/relay.js?v=92": "sha384-Zl7s6kxQxu3ZdUgOR2ddLXgLtF10Y4W/Vqv5oaU6huF0qQtvI7tHIg6v6yaO6ZtM",
+        "/desktop/store.js?v=92": "sha384-Bvgpfqn1GBDRwcr+aiIlwoKb2rEcTGK4gfQzYLOJ44Vhl23Aliu9FoDAZobhBpOk",
+        "/desktop/sync.js?v=92": "sha384-oOmdWOR64nEusdBa9jfP7XJCGvFuTeTJ9T4P0gq1MCem+6jczc2XZ9UcWNrHKGmx",
+        "/desktop/viewer.js?v=92": "sha384-nhC2uNm7lG6E40t/dxlH/se5+9kAoR9/HN0qLTrNP4myXJicES8RyAgKRao0Cav2"
       }
     }
   </script>
-  <script type="module" src="./viewer.js?v=91" integrity="sha384-BEw6JY0TXKoGKW2CqHrAtZ1rX6lSOY6wotKNQNNEVdnGcDnu8UcVo90gde7YZMAa"></script>
+  <script type="module" src="./viewer.js?v=92" integrity="sha384-nhC2uNm7lG6E40t/dxlH/se5+9kAoR9/HN0qLTrNP4myXJicES8RyAgKRao0Cav2"></script>
 </body>
 </html>
