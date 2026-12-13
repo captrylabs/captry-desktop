@@ -792,6 +792,13 @@ export function toBase64(bytes) {
   return btoa(binary);
 }
 
+/** Reminders as the phone writes them, soonest first: a time, and how it repeats. */
+function reminderList(list) {
+  return (Array.isArray(list) ? list : []).filter((r) => Number.isFinite(r?.at))
+    .map((r) => ({ at: r.at, repeat: str(r.repeat) }))
+    .sort((a, b) => a.at - b.at);
+}
+
 /** A library's captures, newest first, in the shape the page shows. */
 export function decodeManifest(root) {
   const array = Array.isArray(root) ? root : root?.captures ?? [];
@@ -838,7 +845,8 @@ export function decodeManifest(root) {
           ? { name: str(c), checked: false, checklist: false }
           // The phone's colour for it, when the phone says (version 9 on).
           // Pinned at the top of this collection only, when it is.
-          : { name: str(c?.name), checked: !!c?.checked, checklist: !!c?.checklist, ...(Number.isInteger(c?.color) ? { color: c.color } : {}), ...(c?.pinned ? { pinned: true } : {}), ...(c?.list ? { list: true } : {}) }))
+          // Where a drag on the phone's checklist page put it, once one did; none from an older phone.
+          : { name: str(c?.name), checked: !!c?.checked, checklist: !!c?.checklist, ...(Number.isInteger(c?.color) ? { color: c.color } : {}), ...(c?.pinned ? { pinned: true } : {}), ...(c?.list ? { list: true } : {}), ...(Number.isSafeInteger(c?.order) ? { order: c.order } : {}) }))
         .filter((c) => c.name),
       links: (o.links ?? []).map(str).filter(Boolean),
       highlights: (o.highlights ?? []).map((h) => ({
@@ -846,9 +854,9 @@ export function decodeManifest(root) {
         note: str(h?.note),
       })).filter((h) => h.quote),
       // Reminders still to come, soonest first; the phone sends them from version 12.
-      reminders: (o.reminders ?? []).filter((r) => Number.isFinite(r?.at))
-        .map((r) => ({ at: r.at, repeat: str(r.repeat) }))
-        .sort((a, b) => a.at - b.at),
+      reminders: reminderList(o.reminders),
+      // Gone off and not yet Done, apart from those still to come; none from an older phone.
+      fired: reminderList(o.fired),
     });
   }
   captures.sort((a, b) => (b.capturedAt ?? 0) - (a.capturedAt ?? 0));

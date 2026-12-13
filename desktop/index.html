@@ -271,12 +271,38 @@
     .bookmarklet svg { width: 14px; height: 14px; }
     .drop-hint { position: fixed; inset: 0; z-index: 15; display: grid; place-items: center; background: rgba(91, 61, 245, 0.18); border: 3px dashed var(--accent); pointer-events: none; }
     .drop-hint > div { padding: 14px 20px; border-radius: 14px; background: var(--paper); color: var(--ink); font-weight: 650; font-size: 18px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); }
-    .row-line { display: flex; align-items: flex-start; gap: 2px; }
-    .row-line .row { flex: 1; min-width: 0; }
-    .tick { flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin-top: 6px; border: 0; border-radius: 9px; background: none; color: var(--muted); cursor: pointer; }
-    .tick svg, .cchip-tick svg { display: block; }
-    .tick:hover { background: var(--well); color: var(--ink); }
-    .tick.list-mark, .tick.list-mark:hover { background: none; color: var(--accent); cursor: default; }
+    .cchip-tick svg { display: block; }
+    /* A checklist collection's list: Scratch's rows, with a round tick over
+       the row's first slot so the row's own background runs under it. */
+    .check-progress { padding: 6px 10px 8px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+    .check-progress-bar { height: 3px; margin-top: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
+    .check-progress-bar span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+    .check-line { position: relative; }
+    .row.check-row { align-items: center; }
+    .row.check-row.has-lines { padding-right: 42px; }
+    .check-slot { flex: none; width: 40px; height: 40px; margin-top: 1px; }
+    .check-tick { position: absolute; left: 10px; top: 10px; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--muted); cursor: pointer; }
+    .check-tick svg { display: block; }
+    .check-tick:hover { color: var(--ink); }
+    .check-tick[aria-checked="true"] { color: var(--accent); }
+    .check-tick:disabled { cursor: default; }
+    .check-tick.list-mark { color: var(--accent); cursor: default; }
+    .check-tick:focus-visible, .check-chevron:focus-visible, .check-sub .list-tick:focus-visible, .done-fold:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+    .check-chips { flex: none; display: flex; gap: 6px; }
+    .check-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--well); color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .check-chip.missed { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+    .check-repeat { display: inline-flex; }
+    .check-chevron { position: absolute; right: 6px; top: 10px; display: grid; place-items: center; width: 32px; height: 40px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--muted); cursor: pointer; }
+    .check-chevron:hover { color: var(--ink); }
+    .check-chevron svg, .done-fold svg { transition: transform 0.15s ease; }
+    .check-chevron[aria-expanded="true"] svg, .done-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
+    .list-lines.check-sub { margin: 0 0 4px; padding-left: 56px; }
+    .list-lines.check-sub li { min-height: 32px; }
+    .check-sub .list-text { font-size: 14px; }
+    .done-fold { width: calc(100% + 12px); border: 0; font-family: inherit; text-align: left; cursor: pointer; }
+    .done-fold svg { align-self: center; }
+    .done-fold:hover { color: var(--ink); }
+    @media (prefers-reduced-motion: reduce) { .check-chevron svg, .done-fold svg { transition: none; } }
     /* A list's lines, ticked in place in the detail. */
     .list-panel h3 .list-count { margin-left: auto; font-weight: 600; letter-spacing: 0; text-transform: none; }
     .list-lines { list-style: none; margin: 0 0 8px; padding: 0; }
@@ -307,7 +333,6 @@
     .reminders .cchip-x { width: 24px; margin: 0; opacity: 0; }
     .reminders li:hover .cchip-x, .reminders .cchip-x:focus-visible { opacity: 1; }
     .remind-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    .tick[aria-checked="true"] { color: var(--accent); }
     /* The capture's tools: one row of even buttons, the rest under More. */
     .toolbar { display: flex; flex-wrap: nowrap; gap: 6px; margin: 14px 0 4px; }
     .toolbar > * { flex: none; }
@@ -1243,20 +1268,20 @@
   <script type="importmap">
     {
       "integrity": {
-        "/desktop/library-format.js?v=99": "sha384-6Q0/DEdg6DM1UteZIxi015vR0jaAex/WGtwrgzUmm7xWE6ZNF7U6Tw5Zmuwv+05N",
-        "/desktop/library.js?v=99": "sha384-AEcigw7zq1zxElzk2qgY9mBpvAgWc5DA/LWORJ1b4smwtWVD7dYOtDvcKNnU5yh6",
-        "/desktop/list-lines.js?v=99": "sha384-9L1YWGQUzEnCzOMdojYljwo/NEOXCfS0umS5madoBPSFPC8wDFW4ifwizNhTRFJI",
-        "/desktop/note-editor.js?v=99": "sha384-/hsikqV98U1abVDovx/3enWOA3j91H6DqUa8nbPm1gJG292MiK5lufAbY/nADd62",
-        "/desktop/note-markup.js?v=99": "sha384-MCjSsmT5Njp0HDaNbGqSMGvf2Dov63f79vHIOo6+eatQpBmZXTk0eQPZJm4LNgrV",
-        "/desktop/pair.js?v=99": "sha384-FvfnWTzqiC4Ib9AS5ODKAz8nhQcQqvjrrdquRso2V1GMZe377SB+wfPk56mnQ1kv",
-        "/desktop/qr.js?v=99": "sha384-x324SkS85R46f5hvb/mSHEXyqjh9mAAt7/dQYcxAKJkRZd3LLn+KL6pfwZx4a9lA",
-        "/desktop/relay.js?v=99": "sha384-Zl7s6kxQxu3ZdUgOR2ddLXgLtF10Y4W/Vqv5oaU6huF0qQtvI7tHIg6v6yaO6ZtM",
-        "/desktop/store.js?v=99": "sha384-YvijKXjFUrS+I8PX6klBOa8WFcDWbqg5+PNfrDKxRNYDU3r1AIgbzfMivGEUmbro",
-        "/desktop/sync.js?v=99": "sha384-ShLT4FpxMVQYpBWIhPayAQ9Cwc1i+MmgcztLkUIRrsPjz+YcL+T5TmjZWlUZXQmk",
-        "/desktop/viewer.js?v=99": "sha384-jK2+BvVxPejH/j83gd3uPaEqHUF5Gqoub2zWt8Cjhu6xQM9V8hdphjK14MeLILKT"
+        "/desktop/library-format.js?v=100": "sha384-0bsO3sFjt6pBJx896kIa11GMVfubxBfRKxTbXN/Ah9rMJT6XKJWmUdeU8PFyBuM+",
+        "/desktop/library.js?v=100": "sha384-G/m1rGHvfRLaxRc2yNcUoDtsHsou/XaG7cghuWKejLMX9R1a+z25aUm+MBoo5Xq5",
+        "/desktop/list-lines.js?v=100": "sha384-9L1YWGQUzEnCzOMdojYljwo/NEOXCfS0umS5madoBPSFPC8wDFW4ifwizNhTRFJI",
+        "/desktop/note-editor.js?v=100": "sha384-cGyHWYuJv/7Ve+4T4BXOfs7I0ZRu27sAkQM5OR5KCxEqDU+t8CydJh83pkSB+Cpw",
+        "/desktop/note-markup.js?v=100": "sha384-MCjSsmT5Njp0HDaNbGqSMGvf2Dov63f79vHIOo6+eatQpBmZXTk0eQPZJm4LNgrV",
+        "/desktop/pair.js?v=100": "sha384-FvfnWTzqiC4Ib9AS5ODKAz8nhQcQqvjrrdquRso2V1GMZe377SB+wfPk56mnQ1kv",
+        "/desktop/qr.js?v=100": "sha384-x324SkS85R46f5hvb/mSHEXyqjh9mAAt7/dQYcxAKJkRZd3LLn+KL6pfwZx4a9lA",
+        "/desktop/relay.js?v=100": "sha384-Zl7s6kxQxu3ZdUgOR2ddLXgLtF10Y4W/Vqv5oaU6huF0qQtvI7tHIg6v6yaO6ZtM",
+        "/desktop/store.js?v=100": "sha384-uEqVsVvR8p5o7qQC+9cNM3Nmzi5LfnjVhpDSKMuJKefFWE9OOP3tY3xsGRFpP+I6",
+        "/desktop/sync.js?v=100": "sha384-46S8iWBJvfQIcGQebLtg75ISMhDFXANx3LclAyNF/dESPBDKfDve7Jl0On1YAuvl",
+        "/desktop/viewer.js?v=100": "sha384-gyC0nPQQYUCF29RhmWWmfJg+W578Q6dQLqp1Cx2qpLaajJyHWTWUm0KvOBzc8VZw"
       }
     }
   </script>
-  <script type="module" src="./viewer.js?v=99" integrity="sha384-jK2+BvVxPejH/j83gd3uPaEqHUF5Gqoub2zWt8Cjhu6xQM9V8hdphjK14MeLILKT"></script>
+  <script type="module" src="./viewer.js?v=100" integrity="sha384-gyC0nPQQYUCF29RhmWWmfJg+W578Q6dQLqp1Cx2qpLaajJyHWTWUm0KvOBzc8VZw"></script>
 </body>
 </html>

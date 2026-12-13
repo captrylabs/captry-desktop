@@ -10,7 +10,7 @@
 // DOM in it, and keeping in step with the phone in sync.js, likewise. This
 // file is only the page.
 
-import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, scratchFromChange, scratchToKeep, scratchFromKept, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64, unknownChange, keepUnknown, keptFrom } from "./library-format.js?v=99";
+import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, scratchFromChange, scratchToKeep, scratchFromKept, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64, unknownChange, keepUnknown, keptFrom } from "./library-format.js?v=100";
 import {
   FILTERS,
   RANGES,
@@ -48,15 +48,23 @@ import {
   scratchLink,
   scratchEdited,
   versionOf,
-} from "./library.js?v=99";
-import * as lines from "./list-lines.js?v=99";
-import * as markup from "./note-markup.js?v=99";
-import { noteEditor } from "./note-editor.js?v=99";
-import * as store from "./store.js?v=99";
-import * as relay from "./relay.js?v=99";
-import * as pair from "./pair.js?v=99";
-import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=99";
-import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=99";
+  dueOf,
+  dueChip,
+  isMissed,
+  checkUndo,
+  listChip,
+  checklistLayout,
+  checklistCounts,
+  checklistSummary,
+} from "./library.js?v=100";
+import * as lines from "./list-lines.js?v=100";
+import * as markup from "./note-markup.js?v=100";
+import { noteEditor } from "./note-editor.js?v=100";
+import * as store from "./store.js?v=100";
+import * as relay from "./relay.js?v=100";
+import * as pair from "./pair.js?v=100";
+import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=100";
+import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=100";
 
 const PAGE = 150;
 /** The longest note the phone takes from here (DesktopChanges.MAX_TEXT). */
@@ -114,6 +122,7 @@ const ICONS = {
   sum: "M17 5H7l5 7-5 7h10",
   tableRows: "M4 5h16v14H4zM4 12h16",
   tableColumns: "M4 5h16v14H4zM12 5v14",
+  chevron: "M9 6l6 6-6 6",
 };
 
 /** An icon as an element. The paths are fixed strings above, never data. */
@@ -279,6 +288,8 @@ let shown = []; // the list as filtered and ordered
 let doneFrom = -1; // where a checklist's done items start in `shown`
 let listsTo = 0; // how many of `shown` are a collection's lists, at the top
 let rendered = 0; // how many of `shown` are on screen
+let foldedAway = 0; // how many at the end of `shown` a checklist's closed Done keeps off screen
+let checklist = null; // the checklist page's sections while a checklist collection is listed
 let byId = new Map();
 
 /** Object urls for pictures, kept until the library is closed. */
@@ -741,6 +752,8 @@ function closeOpened() {
   privateViews.length = 0;
   opened = null;
   shown = [];
+  foldedAway = 0;
+  checklist = null;
   byId = new Map();
   el.list.replaceChildren();
   el.detail.replaceChildren();
@@ -1722,14 +1735,27 @@ function tickButton(c, name, className) {
   b.setAttribute("aria-checked", String(checked));
   b.setAttribute("aria-label", `${checked ? "Untick" : "Tick"} in ${name}`);
   b.title = checked ? `Untick in ${name}` : `Tick off in ${name}`;
-  b.innerHTML = checked
-    ? `<svg viewBox="0 0 24 24" width="${className === "tick" ? 20 : 16}" height="${className === "tick" ? 20 : 16}" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="currentColor"/><path d="M7.5 12.5l3 3 6-6.5" fill="none" stroke="var(--accent-ink, #fff)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`
-    : `<svg viewBox="0 0 24 24" width="${className === "tick" ? 20 : 16}" height="${className === "tick" ? 20 : 16}" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
+  const round = className === "check-tick";
+  b.innerHTML = round
+    ? roundTick(checked, 22)
+    : checked
+      ? `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="currentColor"/><path d="M7.5 12.5l3 3 6-6.5" fill="none" stroke="var(--accent-ink, #fff)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+      : `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
+  if (round) b.dataset.for = c.id;
   b.addEventListener("click", (event) => {
     event.stopPropagation();
     sendChange(c, [{ op: "check", name, value: !checked }]);
+    // The list is drawn again at once; the item's tick keeps the focus while it is still shown.
+    if (round) el.list.querySelector(`.check-tick[data-for="${CSS.escape(c.id)}"]`)?.focus();
   });
   return b;
+}
+
+/** A checklist row's round tick: an empty ring when open, filled with a check when done. Fixed markup, never data. */
+function roundTick(checked, size) {
+  return checked
+    ? `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="currentColor"/><path d="M7.8 12.4l2.9 2.9 5.5-6" fill="none" stroke="var(--accent-ink, #fff)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+    : `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><circle cx="12" cy="12" r="8.75" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
 }
 
 const REPEAT_WORDS = { DAILY: "every day", WEEKLY: "every week", MONTHLY: "every month" };
@@ -1745,14 +1771,46 @@ function reminderWhen(at) {
   return d.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
-/** Reminders still to come, each with an x to cancel it on the phone. */
+/** A reminder's time of day, as "Went off at" has it. */
+function reminderClock(at) {
+  return new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+/**
+ * A reminder that has gone off and is not yet Done, as the phone's Reminders
+ * shelf words it: missed on a day gone, otherwise the time it went off today.
+ */
+function firedWhen(at, now) {
+  return isMissed(at, now) ? `Missed · ${reminderWhen(at)}` : `Went off at ${reminderClock(at)}`;
+}
+
+/**
+ * Reminders that went off and are not yet Done, worded as the phone's shelf
+ * has them (no x: the phone cancels only one still to come), then those still
+ * to come, each with an x to cancel it on the phone.
+ */
 function remindersSection(c) {
   const s = document.createElement("section");
   const h = document.createElement("h3");
   h.append("Reminders");
   const ul = document.createElement("ul");
   ul.className = "reminders";
-  for (const r of c.reminders) {
+  const now = Date.now();
+  for (const r of c.fired ?? []) {
+    const li = document.createElement("li");
+    const when = document.createElement("span");
+    when.className = "when";
+    when.append(firedWhen(r.at, now));
+    if (own(REPEAT_WORDS, r.repeat)) {
+      const rep = document.createElement("span");
+      rep.className = "repeat";
+      rep.textContent = ` · ${own(REPEAT_WORDS, r.repeat)}`;
+      when.append(rep);
+    }
+    li.append(icon("bell"), when);
+    ul.append(li);
+  }
+  for (const r of c.reminders ?? []) {
     const li = document.createElement("li");
     const when = document.createElement("span");
     when.className = "when";
@@ -2387,7 +2445,7 @@ async function sendChange(c, ops, { quiet = false, undo = false, redrawNow = fal
   watchDelivery();
   updateSync();
   if (quiet) return true;
-  const back = undo ? null : inverseOps(ops, before);
+  const back = undo ? null : inverseOps(ops, before, change.id);
   toast(undo ? "Undone" : "Queued for your phone", back ? { label: "Undo", run: () => sendChange(c, back, { undo: true }) } : null);
   return true;
 }
@@ -2431,8 +2489,11 @@ function applyOpsHere(c, ops) {
   c._hay = undefined;
 }
 
-/** The change that puts [ops] back, or null when there is none to send. [before] is [c] as it was. */
-function inverseOps(ops, before) {
+/**
+ * The change that puts [ops] back, or null when there is none to send. [before]
+ * is [c] as it was; [changeId] the change [ops] went in, which Undo of a tick names.
+ */
+function inverseOps(ops, before, changeId = null) {
   const back = [];
   for (const o of ops) {
     if (o.op === "list") {
@@ -2480,7 +2541,7 @@ function inverseOps(ops, before) {
     }
     if (o.op === "pin" && o.collection) back.push({ op: "pin", value: !o.value, collection: o.collection });
     else if (o.op === "pin" || o.op === "archive") back.push({ op: o.op, value: !o.value });
-    else if (o.op === "check") back.push({ op: "check", name: o.name, value: !o.value });
+    else if (o.op === "check") back.push(checkUndo(o, changeId));
     else if (o.op === "collection") back.push({ op: "collection", name: o.name, add: !o.add });
     else if (o.op === "title" || o.op === "note") back.push({ op: o.op, from: o.to, to: o.from });
     else return null;
@@ -2704,6 +2765,8 @@ function refreshScratch({ keepSelection = false } = {}) {
   shown = [];
   doneFrom = -1;
   listsTo = 0;
+  foldedAway = 0;
+  checklist = null;
   rendered = 0;
   const all = scratchLines(now);
   // The chips show once a line is timed or kept, as on the phone; without
@@ -3769,6 +3832,19 @@ function refresh({ keepSelection = false } = {}) {
   }
   const now = Date.now();
   ({ list: shown, doneFrom, listsTo } = query(opened.manifest, state, now));
+  // A checklist collection, listed, as the phone's checklist page: its own
+  // order and sections, and its done ones folded away unless opened.
+  checklist = null;
+  foldedAway = 0;
+  if (state.layout !== "grid" && state.view.kind === "collection" && isChecklist(state.view.name)) {
+    checklist = checklistLayout(shown, state.view.name, now);
+    ({ list: shown, doneFrom } = checklist);
+    listsTo = 0;
+    if (!doneOpen.has(state.view.name.toLowerCase())) foldedAway = checklist.doneCount;
+    // How it stands counts the whole collection, not just what a search shows.
+    const whole = query(opened.manifest, { ...state, query: "", filter: "ALL", range: "ANY", source: "" }, now).list;
+    checklist.counts = checklistCounts(whole, state.view.name, (c) => lines.listLines(c.note));
+  }
 
   el.viewTitle.textContent = viewTitle(state.view, opened.manifest);
   const smart = state.view.kind === "smart"
@@ -3794,22 +3870,25 @@ function refresh({ keepSelection = false } = {}) {
   el.count.classList.toggle("filtered", !!narrowed);
 
   el.list.replaceChildren();
+  if (checklist?.counts.all) el.list.append(checklistProgress(checklist.counts));
   rendered = 0;
   renderMore();
 
   if (!shown.length) el.list.append(emptyList(narrowed));
   // Keep what is open only while it is still in the list; a search that
   // drops it should not leave the detail describing something not shown.
+  // One ticked and folded away under Done stays open, as it was.
+  const drawn = drawnCaptures();
   if (picked.size) {
-    const visible = new Set(shown.map((c) => c.id));
+    const visible = new Set(drawn.map((c) => c.id));
     for (const id of [...picked]) if (!visible.has(id)) picked.delete(id);
   }
   const keep = keepSelection && shown.some((c) => c.id === state.selectedId);
   if (keep) {
     markSelected();
     remark(el.detail, searchWords(state.query));
-  } else if (shown.length) {
-    select(shown[0], { scroll: false });
+  } else if (drawn.length) {
+    select(drawn[0], { scroll: false });
   } else {
     state.selectedId = null;
     el.detail.replaceChildren(emptyState("inbox", "Nothing selected", ""));
@@ -3817,7 +3896,16 @@ function refresh({ keepSelection = false } = {}) {
   }
 }
 
+/** The captures drawn in the list, or that "Show more" draws: all of `shown` but a closed Done. */
+function drawnCaptures() {
+  return foldedAway ? shown.slice(0, shown.length - foldedAway) : shown;
+}
+
 function renderMore() {
+  if (checklist) {
+    renderChecklistMore();
+    return;
+  }
   const from = rendered;
   const slice = shown.slice(from, from + PAGE);
   const dated = state.sort !== "title";
@@ -3849,22 +3937,7 @@ function renderMore() {
       }
     }
     const done = index >= doneFrom && doneFrom >= 0;
-    if (state.layout !== "grid" && state.view.kind === "collection" && isChecklist(state.view.name) && editable(c)) {
-      const line = document.createElement("div");
-      line.className = "row-line";
-      // A list has no box of its own: it is never done.
-      if (listHere(c)) {
-        const mark = document.createElement("span");
-        mark.className = "tick list-mark";
-        mark.append(icon("lines", 18));
-        line.append(mark, row(c, false));
-      } else {
-        line.append(tickButton(c, state.view.name, "tick"), row(c, done));
-      }
-      frag.append(line);
-    } else {
-      frag.append(state.layout === "grid" ? card(c) : row(c, done));
-    }
+    frag.append(state.layout === "grid" ? card(c) : row(c, done));
   });
   el.list.append(frag);
   rendered = from + slice.length;
@@ -3915,6 +3988,205 @@ function row(c, done) {
 
   b.addEventListener("click", (event) => onPick(c, event));
   return b;
+}
+
+// --- a checklist collection's list ---------------------------------------------
+//
+// As the phone's checklist page: compact rows with a round tick and the
+// reminder's time, open ones under Today, Upcoming and Anytime, done ones
+// under a Done heading that opens and closes, and a list's lines opened in
+// place under its row. Ordered in library.js (checklistLayout).
+
+/** Checklist collections whose Done is open, by lower-case name; kept while the page is. */
+const doneOpen = new Set();
+/** Lists whose lines are open under their row, by capture id; kept while the page is. */
+const openLists = new Set();
+
+function renderChecklistMore() {
+  const end = shown.length - foldedAway;
+  const from = rendered;
+  const slice = shown.slice(from, Math.min(end, from + PAGE));
+  const now = Date.now();
+  const frag = document.createDocumentFragment();
+  slice.forEach((c, i) => {
+    const index = from + i;
+    const section = checklist.sections.find((s) => s.from === index);
+    if (section?.heading) frag.append(heading(section.label, section.count));
+    if (index === doneFrom) frag.append(doneHeading());
+    frag.append(checklistRow(c, doneFrom >= 0 && index >= doneFrom, now));
+  });
+  rendered = from + slice.length;
+  // A closed Done is its heading alone, after the last open row.
+  if (foldedAway && rendered === end && !el.list.querySelector(".done-fold")) frag.append(doneHeading());
+  el.list.append(frag);
+
+  const rest = end - rendered;
+  el.more.hidden = rest <= 0;
+  el.more.textContent = rest > 0 ? `Show ${Math.min(rest, PAGE)} more` : "";
+  markSelected();
+}
+
+/** "Done" and how many, a button that opens and closes them. */
+function doneHeading() {
+  const key = state.view.name.toLowerCase();
+  const open = doneOpen.has(key);
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "list-heading done-fold";
+  b.setAttribute("aria-expanded", String(open));
+  b.append("Done");
+  const n = document.createElement("span");
+  n.className = "heading-count";
+  n.textContent = String(checklist.doneCount);
+  b.append(n, icon("chevron", 14));
+  b.addEventListener("click", () => {
+    if (open) doneOpen.delete(key);
+    else doneOpen.add(key);
+    refresh({ keepSelection: true });
+    el.list.querySelector(".done-fold")?.focus();
+  });
+  return b;
+}
+
+/** "3 left · 1 done" and a thin line for how much is done, above the rows. */
+function checklistProgress(counts) {
+  const box = document.createElement("div");
+  box.className = "check-progress";
+  const words = document.createElement("div");
+  words.textContent = checklistSummary(counts);
+  const bar = document.createElement("div");
+  bar.className = "check-progress-bar";
+  bar.setAttribute("aria-hidden", "true");
+  const fill = document.createElement("span");
+  fill.style.width = `${(counts.done / counts.all) * 100}%`;
+  bar.append(fill);
+  box.append(words, bar);
+  return box;
+}
+
+/**
+ * One row of a checklist: the round tick over its first slot (a list's mark
+ * for a list, which is never done itself), the title, and at the right a
+ * list's count and the reminder's time; a list's chevron opens its lines
+ * under it. The row itself opens the capture, as any row does.
+ */
+function checklistRow(c, done, now) {
+  const asList = !!listHere(c);
+  const all = asList ? lines.listLines(c.note) : null;
+  const line = document.createElement("div");
+  line.className = "check-line";
+
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "row check-row" + (done ? " done" : "") + (asList && all.length ? " has-lines" : "");
+  b.dataset.id = c.id;
+  const slot = document.createElement("span");
+  slot.className = "check-slot";
+  slot.setAttribute("aria-hidden", "true");
+  const text = document.createElement("div");
+  text.className = "row-text";
+  const title = document.createElement("div");
+  title.className = "row-title";
+  title.append(marked(titleOf(c), searchWords(state.query)));
+  text.append(title);
+  const chips = document.createElement("span");
+  chips.className = "check-chips";
+  if (asList) {
+    const count = document.createElement("span");
+    count.className = "check-chip";
+    count.title = listCount(c);
+    count.textContent = listChip(all);
+    chips.append(count);
+  }
+  const due = dueOf(c);
+  if (due) chips.append(dueChipFor(due, now));
+  b.append(slot, text, rowFlags(c, { bell: false }), chips);
+  draggableCapture(b, c);
+  b.addEventListener("click", (event) => onPick(c, event));
+  line.append(b);
+
+  if (asList) {
+    const mark = document.createElement("span");
+    mark.className = "check-tick list-mark";
+    mark.setAttribute("aria-hidden", "true");
+    mark.append(icon("lines", 18));
+    line.append(mark);
+  } else {
+    const tick = tickButton(c, state.view.name, "check-tick");
+    tick.disabled = !editable(c);
+    line.append(tick);
+  }
+  if (asList && all.length) {
+    const open = openLists.has(c.id);
+    const chevron = document.createElement("button");
+    chevron.type = "button";
+    chevron.className = "check-chevron";
+    chevron.dataset.for = c.id;
+    chevron.setAttribute("aria-expanded", String(open));
+    chevron.setAttribute("aria-label", `${open ? "Hide" : "Show"} the lines of ${titleOf(c)}`);
+    chevron.title = open ? "Hide the lines" : "Show the lines";
+    chevron.append(icon("chevron"));
+    chevron.addEventListener("click", () => {
+      if (open) openLists.delete(c.id);
+      else openLists.add(c.id);
+      refresh({ keepSelection: true });
+      el.list.querySelector(`.check-chevron[data-for="${CSS.escape(c.id)}"]`)?.focus();
+    });
+    line.append(chevron);
+    if (open) line.append(checklistLines(c, all));
+  }
+  return line;
+}
+
+/** The reminder's time as a small chip, in the danger colour once missed, with the repeat mark when it repeats. */
+function dueChipFor(due, now) {
+  const { text, missed } = dueChip(due.at, now);
+  const repeat = own(REPEAT_WORDS, due.repeat);
+  const chip = document.createElement("span");
+  chip.className = "check-chip" + (missed ? " missed" : "");
+  // One gone off reads as the phone's shelf words it, never as one to come.
+  chip.title = `${due.fired || missed ? firedWhen(due.at, now) : `Reminder: ${reminderWhen(due.at)}`}${repeat ? ` · ${repeat}` : ""}`;
+  chip.append(text);
+  if (repeat) {
+    const mark = document.createElement("span");
+    mark.className = "check-repeat";
+    mark.setAttribute("role", "img");
+    mark.setAttribute("aria-label", repeat);
+    mark.append(icon("refresh", 12));
+    chip.append(mark);
+  }
+  return chip;
+}
+
+/** A list's lines under its row, open ones first, each ticked in place as the list panel ticks it. */
+function checklistLines(c, all) {
+  const can = editable(c);
+  const ul = document.createElement("ul");
+  ul.className = "list-lines check-sub";
+  for (const l of [...all.filter((x) => !x.checked), ...all.filter((x) => x.checked)]) {
+    const li = document.createElement("li");
+    li.className = l.checked ? "done" : "";
+    const tick = document.createElement("button");
+    tick.type = "button";
+    tick.className = "cchip-tick list-tick";
+    tick.dataset.for = c.id;
+    tick.dataset.line = String(l.index);
+    tick.setAttribute("role", "checkbox");
+    tick.setAttribute("aria-checked", String(l.checked));
+    tick.setAttribute("aria-label", `${l.checked ? "Untick" : "Tick"} ${l.text}`);
+    tick.innerHTML = roundTick(l.checked, 18);
+    tick.disabled = !can;
+    tick.addEventListener("click", () => {
+      sendChange(c, [{ op: "line", index: l.index, text: l.text, value: !l.checked }], { quiet: true, redrawNow: true });
+      el.list.querySelector(`.list-tick[data-for="${CSS.escape(c.id)}"][data-line="${l.index}"]`)?.focus();
+    });
+    const words = document.createElement("span");
+    words.className = "list-text";
+    words.append(marked(l.text, searchWords(state.query)));
+    li.append(tick, words);
+    ul.append(li);
+  }
+  return ul;
 }
 
 function card(c) {
@@ -3976,7 +4248,7 @@ const BULK_MAX = 50;
 
 function onPick(c, event) {
   if (event.shiftKey && state.selectedId) {
-    const ids = shown.map((x) => x.id);
+    const ids = drawnCaptures().map((x) => x.id);
     const from = ids.indexOf(state.selectedId);
     const to = ids.indexOf(c.id);
     if (from >= 0 && to >= 0) {
@@ -4248,10 +4520,10 @@ document.addEventListener("keydown", (event) => {
       showPicked();
       return;
     }
-    if ((event.key === "a" || event.key === "A") && !typing && shown.length) {
+    if ((event.key === "a" || event.key === "A") && !typing && drawnCaptures().length) {
       event.preventDefault();
       picked.clear();
-      for (const c of shown) picked.add(c.id);
+      for (const c of drawnCaptures()) picked.add(c.id);
       if (picked.size < 2) picked.clear();
       showPicked();
     }
@@ -4884,7 +5156,7 @@ el.lbStage.addEventListener("pointerdown", (event) => {
 // --- a capture's kind, voice notes, empty and loading ----------------------------
 
 /** Pinned, waiting on the phone or on it: small icons, the word on hover. */
-function rowFlags(c) {
+function rowFlags(c, { bell = true } = {}) {
   const flags = document.createElement("span");
   flags.className = "row-flags";
   const flag = (iconName, label, cls) => {
@@ -4897,7 +5169,7 @@ function rowFlags(c) {
     flags.append(f);
   };
   if (c.pendingEdit) flag("clock", "Queued for your phone");
-  if (c.reminders?.length) flag("bell", `Reminder: ${reminderWhen(c.reminders[0].at)}`);
+  if (bell && c.reminders?.length) flag("bell", `Reminder: ${reminderWhen(c.reminders[0].at)}`);
   if (c.sent && c.delivered) flag("done", "On your phone");
   else if (c.sent && c.unconfirmed) flag("x", "Not confirmed");
   else if (c.sent) flag("send", "Waiting for your phone");
@@ -5437,7 +5709,7 @@ function renderDetail(c) {
     d.append(chips);
   }
 
-  if (c.reminders?.length) d.append(remindersSection(c));
+  if (c.reminders?.length || c.fired?.length) d.append(remindersSection(c));
   if (c.collections.some((m) => m.list)) {
     d.append(listPanel(c));
   } else if (c.note) {

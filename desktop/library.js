@@ -422,6 +422,159 @@ export function query(data, state, now) {
   return { list, doneFrom: -1, listsTo: 0 };
 }
 
+// --- A checklist's page -----------------------------------------------------
+//
+// The phone's checklist page, for a collection shown as a checklist: open
+// rows under Today, Upcoming and Anytime by their reminder, each section's
+// lists above its items, the done ones folded away at the end, and a line
+// saying how many are left.
+
+function dayStart(ms) {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+/**
+ * The reminder a checklist row goes by (ChecklistOrder.due): the earliest
+ * one still open, whether still to come or gone off and not yet Done, the
+ * latter marked fired; or null.
+ */
+export function dueOf(c) {
+  let first = null;
+  for (const r of c.reminders ?? []) if (Number.isFinite(r?.at) && (!first || r.at < first.at)) first = r;
+  for (const r of c.fired ?? []) if (Number.isFinite(r?.at) && (!first || r.at < first.at)) first = { ...r, fired: true };
+  return first;
+}
+
+/**
+ * Due on a day already gone (ChecklistOrder.isMissed). One that went off
+ * earlier today is not missed: the phone shows it in the normal colour, by
+ * its time.
+ */
+export function isMissed(at, now) {
+  return dayStart(at) < dayStart(now);
+}
+
+/**
+ * Where an open row sits (ChecklistOrder.section): Today when its reminder
+ * is due today or before (a missed one too, which is still to be done),
+ * Upcoming after today, Anytime with none.
+ */
+export function checklistSection(c, now) {
+  const due = dueOf(c);
+  if (!due) return "Anytime";
+  const tomorrow = dayStart(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return due.at < tomorrow.getTime() ? "Today" : "Upcoming";
+}
+
+/**
+ * The due chip's words for a reminder at [at] (ChecklistOrder.dueText): the
+ * time when it is today, the weekday within the next 6 days, and otherwise
+ * the short date with no year, a missed one included. Missed when due on a
+ * day already gone ([isMissed]).
+ */
+export function dueChip(at, now) {
+  // Rounded, since a day across a clock change is not 24 hours.
+  const days = Math.round((dayStart(at) - dayStart(now)) / DAY_MS);
+  const d = new Date(at);
+  const kind = days === 0 ? "time" : days > 0 && days <= 6 ? "weekday" : "date";
+  const text = kind === "time"
+    ? d.toLocaleTimeString(undefined, { timeStyle: "short" })
+    : kind === "weekday"
+      ? d.toLocaleDateString(undefined, { weekday: "short" })
+      : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return { kind, text, missed: isMissed(at, now) };
+}
+
+/**
+ * The change that undoes a tick or an untick [op] sent in the change
+ * [changeId]. Undoing a tick names that change, so a phone that kept what the
+ * tick moved on (a repeating reminder's occurrence) puts it back too, as its
+ * own Undo would; a phone from before reads the plain untick it always sent.
+ */
+export function checkUndo(op, changeId) {
+  return { op: "check", name: op.name, value: !op.value, ...(op.value && changeId ? { undo: changeId } : {}) };
+}
+
+/** A list's chip: its ticked lines of all its lines. [lines] as list-lines.js reads them. */
+export function listChip(lines) {
+  return lines.length ? `${lines.filter((l) => l.checked).length} of ${lines.length}` : "Empty";
+}
+
+/**
+ * [list] (as query gives it for the collection [name]) in the checklist
+ * page's order, and where each part starts: the open ones in sections, each
+ * section's lists first, Today and Upcoming by their reminder (the earliest
+ * first, ties as they came), Anytime in the order dragged on the phone; then
+ * the done ones as they came. A section with nothing in it is left out, and
+ * when Anytime is the only one it has no heading. A list is never done: its
+ * lines are.
+ *
+ * Anytime's items as the phone's stored order has them (CollectionDao's
+ * list): what is pinned in this collection first and what no drag has
+ * placed yet (one added since) after it, both as they came, then those a
+ * drag placed, by their place. From a phone that sends no places, that is
+ * as they came.
+ */
+export function checklistLayout(list, name, now) {
+  const key = name.toLowerCase();
+  const here = (c) => c.collections.find((m) => m.name.toLowerCase() === key);
+  const isList = (c) => !!here(c)?.list;
+  const isDone = (c) => !isList(c) && !!here(c)?.checked;
+  const by = new Map(CHECKLIST_SECTIONS.map((s) => [s, []]));
+  for (const c of list) if (!isDone(c)) by.get(checklistSection(c, now)).push(c);
+  for (const s of ["Today", "Upcoming"]) by.get(s).sort((a, b) => dueOf(a).at - dueOf(b).at);
+  const placeOf = (c) => (isList(c) || here(c)?.pinned || !Number.isSafeInteger(here(c)?.order) ? null : here(c).order);
+  const anytime = by.get("Anytime");
+  by.set("Anytime", anytime.filter((c) => placeOf(c) === null)
+    .concat(anytime.filter((c) => placeOf(c) !== null).sort((a, b) => placeOf(a) - placeOf(b))));
+  const ordered = [];
+  const sections = [];
+  for (const label of CHECKLIST_SECTIONS) {
+    const rows = by.get(label);
+    if (!rows.length) continue;
+    sections.push({ label, from: ordered.length, count: rows.length });
+    ordered.push(...rows.filter(isList), ...rows.filter((c) => !isList(c)));
+  }
+  const headed = !(sections.length === 1 && sections[0].label === "Anytime");
+  for (const s of sections) s.heading = headed;
+  const done = list.filter(isDone);
+  const doneFrom = done.length ? ordered.length : -1;
+  return { list: ordered.concat(done), sections, doneFrom, doneCount: done.length };
+}
+
+const CHECKLIST_SECTIONS = ["Today", "Upcoming", "Anytime"];
+
+/**
+ * How a checklist stands: left is the open items and the lists with a line
+ * still to tick; done is the ticked items and the lists with every line
+ * ticked. A list with no lines yet is neither. [linesOf](c) gives a list's
+ * lines as list-lines.js reads them.
+ */
+export function checklistCounts(list, name, linesOf) {
+  const key = name.toLowerCase();
+  let left = 0;
+  let done = 0;
+  for (const c of list) {
+    const m = c.collections.find((x) => x.name.toLowerCase() === key);
+    if (!m) continue;
+    if (m.list) {
+      const lines = linesOf(c);
+      if (lines.some((l) => !l.checked)) left++;
+      else if (lines.length) done++;
+    } else if (m.checked) done++;
+    else left++;
+  }
+  return { left, done, all: left + done };
+}
+
+/** "3 left · 1 done", the line above a checklist. */
+export function checklistSummary({ left, done }) {
+  return `${left} left · ${done} done`;
+}
+
 export function sortCaptures(list, sort) {
   if (sort === "oldest") list.sort((a, b) => (a.capturedAt ?? 0) - (b.capturedAt ?? 0));
   else if (sort === "title") list.sort((a, b) => titleOf(a).localeCompare(titleOf(b), undefined, { sensitivity: "base" }));
