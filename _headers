@@ -18,7 +18,7 @@
 # not told that the visitor came from it.
 /desktop/*
   ! Content-Security-Policy
-  Content-Security-Policy: default-src 'none'; script-src 'self' 'sha256-mYVoP4Fb9wmrswzKKZFPkzEaxYXmpawz+joSmdJmB00='; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; font-src 'self'; manifest-src 'self'; connect-src https://api.captry.app wss://api.captry.app; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'sha256-wJp4jYjHGj5sAye+btqoRpKhhHXoZKXUC6xoMFwbez4='; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; font-src 'self'; manifest-src 'self'; connect-src https://api.captry.app wss://api.captry.app; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   ! X-Robots-Tag
   X-Robots-Tag: noindex
   ! Referrer-Policy

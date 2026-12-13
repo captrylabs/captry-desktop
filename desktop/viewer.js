@@ -10,7 +10,7 @@
 // DOM in it, and keeping in step with the phone in sync.js, likewise. This
 // file is only the page.
 
-import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, decodeScratch, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64 } from "./library-format.js?v=90";
+import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, decodeScratch, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64 } from "./library-format.js?v=91";
 import {
   FILTERS,
   RANGES,
@@ -37,15 +37,15 @@ import {
   scratchGroups,
   scratchClearing,
   scratchTimeLeft,
-} from "./library.js?v=90";
-import * as lines from "./list-lines.js?v=90";
-import * as markup from "./note-markup.js?v=90";
-import { noteEditor } from "./note-editor.js?v=90";
-import * as store from "./store.js?v=90";
-import * as relay from "./relay.js?v=90";
-import * as pair from "./pair.js?v=90";
-import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=90";
-import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=90";
+} from "./library.js?v=91";
+import * as lines from "./list-lines.js?v=91";
+import * as markup from "./note-markup.js?v=91";
+import { noteEditor } from "./note-editor.js?v=91";
+import * as store from "./store.js?v=91";
+import * as relay from "./relay.js?v=91";
+import * as pair from "./pair.js?v=91";
+import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=91";
+import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=91";
 
 const PAGE = 150;
 /** The longest note the phone takes from here (DesktopChanges.MAX_TEXT). */
@@ -167,6 +167,7 @@ const el = {
   close: $("close"),
   compose: $("compose"),
   newCapture: $("new-capture"),
+  keysOpen: $("keys-open"),
   composeText: $("compose-text"),
   composeImage: $("compose-image"),
   composePreview: $("compose-preview"),
@@ -626,6 +627,7 @@ function showOpened(previous) {
   el.app.hidden = false;
   el.close.hidden = false;
   el.newCapture.hidden = false;
+  el.keysOpen.hidden = false;
   const phone = opened.place?.name ?? "your phone";
   el.deviceName.textContent = phone;
   el.deviceMenuName.textContent = phone;
@@ -745,6 +747,7 @@ async function unpairedHere(oldToken, message = "Your phone reset its key. Pair 
   el.opener.hidden = false;
   el.close.hidden = true;
   el.newCapture.hidden = true;
+  el.keysOpen.hidden = true;
   history.replaceState(null, "", location.pathname);
   // Another tab may have paired again already: keep that one.
   const saved = await store.recall();
@@ -784,6 +787,7 @@ unlinkDialog.addEventListener("close", async () => {
   el.opener.hidden = false;
   el.close.hidden = true;
   el.newCapture.hidden = true;
+  el.keysOpen.hidden = true;
   history.replaceState(null, "", location.pathname);
   clearTimeout(persistTimer);
   // What this computer keeps is forgotten only when it is this pairing: a tab
@@ -844,6 +848,7 @@ tabs?.addEventListener("message", async (event) => {
     el.opener.hidden = false;
     el.close.hidden = true;
     el.newCapture.hidden = true;
+    el.keysOpen.hidden = true;
     history.replaceState(null, "", location.pathname);
     clearTimeout(persistTimer);
     // What this tab was still writing may have landed after the other tab
@@ -876,6 +881,7 @@ let composeImage = null; // { mimeType, bytes, url }
 let composeCollections = [];
 
 el.newCapture.addEventListener("click", () => openCompose());
+el.keysOpen.addEventListener("click", () => openKeys());
 
 /** Opens New capture, with words or a picture already in it when they came from somewhere. */
 async function openCompose({ text = "", file = null } = {}) {
