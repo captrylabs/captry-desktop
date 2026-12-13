@@ -10,8 +10,8 @@
 import {
   decodeCapture, decodeScratch, feedCounterAfter, feedSeqAfter, feedPlaceBack, snapshotSaysTook, toBase64,
   openMoveEnvelope, relayTokenFrom, importContentKey, sealInbox, sealChange,
-} from "./library-format.js?v=95";
-import * as relay from "./relay.js?v=95";
+} from "./library-format.js?v=96";
+import * as relay from "./relay.js?v=96";
 
 /** The feed as a library with no place in it yet starts. */
 const FEED_NONE = () => ({ seq: 0, since: 0, n: null, applied: 0, missing: false, short: true });

@@ -10,7 +10,7 @@
 // DOM in it, and keeping in step with the phone in sync.js, likewise. This
 // file is only the page.
 
-import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, decodeScratch, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64 } from "./library-format.js?v=95";
+import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, decodeScratch, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64 } from "./library-format.js?v=96";
 import {
   FILTERS,
   RANGES,
@@ -38,15 +38,15 @@ import {
   scratchClearing,
   scratchTimeLeft,
   versionOf,
-} from "./library.js?v=95";
-import * as lines from "./list-lines.js?v=95";
-import * as markup from "./note-markup.js?v=95";
-import { noteEditor } from "./note-editor.js?v=95";
-import * as store from "./store.js?v=95";
-import * as relay from "./relay.js?v=95";
-import * as pair from "./pair.js?v=95";
-import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=95";
-import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=95";
+} from "./library.js?v=96";
+import * as lines from "./list-lines.js?v=96";
+import * as markup from "./note-markup.js?v=96";
+import { noteEditor } from "./note-editor.js?v=96";
+import * as store from "./store.js?v=96";
+import * as relay from "./relay.js?v=96";
+import * as pair from "./pair.js?v=96";
+import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=96";
+import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=96";
 
 const PAGE = 150;
 /** The longest note the phone takes from here (DesktopChanges.MAX_TEXT). */
