@@ -77,6 +77,9 @@
     }
     header .mark { width: 32px; height: 32px; flex: none; }
     header .brand { font-weight: 650; font-size: 20px; text-decoration: none; color: inherit; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+    /* Which version this page is, beside its name, so it can be read before a phone is linked. It leads to how to check it. */
+    header .version { flex: none; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; text-decoration: none; white-space: nowrap; }
+    header .version:hover { color: var(--ink); }
     header .where { color: var(--muted); }
     header .spacer { flex: 1; }
 
@@ -519,8 +522,6 @@
     .nav-foot .nav-item:hover { color: var(--ink); }
     .nav-foot kbd { min-width: 0; }
     /* Lined up with the Shortcuts words above it: the row's 10px padding, its 18px icon and 10px gap. */
-    .nav-version { display: block; width: fit-content; margin: 0 0 0 38px; color: color-mix(in srgb, var(--muted) 80%, transparent); font-size: 12px; line-height: 1.4; text-decoration: none; }
-    .nav-version:hover { color: var(--muted); text-decoration: underline; }
     .nav-group + .nav-group { margin-top: 14px; }
     .nav-group h2 { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: color-mix(in srgb, var(--muted) 80%, transparent); margin: 6px 10px 4px; }
     .nav-icon { flex: none; display: grid; place-items: center; width: 18px; color: var(--muted); }
@@ -909,6 +910,7 @@
 <body>
   <header>
     <span class="brand"><svg class="mark" viewBox="19 19 62 62" aria-hidden="true" focusable="false"><path fill="#ae97ff" d="M51.65,49.35A1.5,1.5 0 0,1 48.85,48.6L48.85,21A1.5,1.5 0 0,1 51.1,19.7L63.05,26.6A1.5,1.5 0 0,1 63.6,28.65Z"/><path fill="#6f57e8" d="M51.39,51.1A1.5,1.5 0 0,1 50.64,48.3L74.54,34.5A1.5,1.5 0 0,1 76.79,35.8L76.79,49.6A1.5,1.5 0 0,1 75.29,51.1Z"/><path fill="#495de8" d="M49.74,51.75A1.5,1.5 0 0,1 51.79,49.7L75.69,63.5A1.5,1.5 0 0,1 75.69,66.1L63.74,73A1.5,1.5 0 0,1 61.69,72.45Z"/><path fill="#2e8cff" d="M48.35,50.65A1.5,1.5 0 0,1 51.15,51.4L51.15,79A1.5,1.5 0 0,1 48.9,80.3L36.95,73.4A1.5,1.5 0 0,1 36.4,71.35Z"/><path fill="#14b4f0" d="M48.61,48.9A1.5,1.5 0 0,1 49.36,51.7L25.46,65.5A1.5,1.5 0 0,1 23.21,64.2L23.21,50.4A1.5,1.5 0 0,1 24.71,48.9Z"/><path fill="#44dcd7" d="M50.26,48.25A1.5,1.5 0 0,1 48.21,50.3L24.31,36.5A1.5,1.5 0 0,1 24.31,33.9L36.26,27A1.5,1.5 0 0,1 38.31,27.55Z"/></svg><span>Captry<span class="brand-desktop"> Desktop</span></span></span>
+    <a id="version" class="version" href="../privacy/#verify" target="_blank" rel="noopener" hidden></a>
     <span class="spacer"></span>
     <div id="sync" class="sync" hidden>
       <button id="device" class="device" type="button" popovertarget="device-menu" aria-haspopup="dialog">
@@ -1225,20 +1227,20 @@
   <script type="importmap">
     {
       "integrity": {
-        "/desktop/library-format.js?v=93": "sha384-2S2QIC+qEhVVQq//Bb+W4WhNRvpywWRaU1m54yVik8isdId4k68LBEF2dQ5ETPau",
-        "/desktop/library.js?v=93": "sha384-0cGcsO5G6fmrlg6nGLt3Gbe9zmbW48tE+xqoj42I3XZnSz8x6Sm5aZJ+rKNr9ojL",
-        "/desktop/list-lines.js?v=93": "sha384-9L1YWGQUzEnCzOMdojYljwo/NEOXCfS0umS5madoBPSFPC8wDFW4ifwizNhTRFJI",
-        "/desktop/note-editor.js?v=93": "sha384-YGKYX/5RbhqV7rDZwNrVDpwI8ZUkHuoe93M13635TKh1PJ5RActPwCnEyD69ptW9",
-        "/desktop/note-markup.js?v=93": "sha384-MCjSsmT5Njp0HDaNbGqSMGvf2Dov63f79vHIOo6+eatQpBmZXTk0eQPZJm4LNgrV",
-        "/desktop/pair.js?v=93": "sha384-FvfnWTzqiC4Ib9AS5ODKAz8nhQcQqvjrrdquRso2V1GMZe377SB+wfPk56mnQ1kv",
-        "/desktop/qr.js?v=93": "sha384-x324SkS85R46f5hvb/mSHEXyqjh9mAAt7/dQYcxAKJkRZd3LLn+KL6pfwZx4a9lA",
-        "/desktop/relay.js?v=93": "sha384-Zl7s6kxQxu3ZdUgOR2ddLXgLtF10Y4W/Vqv5oaU6huF0qQtvI7tHIg6v6yaO6ZtM",
-        "/desktop/store.js?v=93": "sha384-NqM6U2xtChsQKfBxxuKKosUUQj9k0YjieWbzWrD+3jR7AZk1h0FeE7QwJU2w9YPy",
-        "/desktop/sync.js?v=93": "sha384-9BD/NypbgYMN976kWWj3zILOBMlrhpFTCPnw29PTZhY5n+YOopao+87nIKUWS1Va",
-        "/desktop/viewer.js?v=93": "sha384-v7KoNUakt0EUL+iXZrat2AcoW4uPfOcraXVOEqfvnrbzh3H0U0gWYxuZ0xQ+Pe6L"
+        "/desktop/library-format.js?v=94": "sha384-2S2QIC+qEhVVQq//Bb+W4WhNRvpywWRaU1m54yVik8isdId4k68LBEF2dQ5ETPau",
+        "/desktop/library.js?v=94": "sha384-0cGcsO5G6fmrlg6nGLt3Gbe9zmbW48tE+xqoj42I3XZnSz8x6Sm5aZJ+rKNr9ojL",
+        "/desktop/list-lines.js?v=94": "sha384-9L1YWGQUzEnCzOMdojYljwo/NEOXCfS0umS5madoBPSFPC8wDFW4ifwizNhTRFJI",
+        "/desktop/note-editor.js?v=94": "sha384-THN4RMlv5LS7Sa8ctT7tCd2udFj3CpXEuSye0g6twqA4eNp7NddiMW/gA247m2jW",
+        "/desktop/note-markup.js?v=94": "sha384-MCjSsmT5Njp0HDaNbGqSMGvf2Dov63f79vHIOo6+eatQpBmZXTk0eQPZJm4LNgrV",
+        "/desktop/pair.js?v=94": "sha384-FvfnWTzqiC4Ib9AS5ODKAz8nhQcQqvjrrdquRso2V1GMZe377SB+wfPk56mnQ1kv",
+        "/desktop/qr.js?v=94": "sha384-x324SkS85R46f5hvb/mSHEXyqjh9mAAt7/dQYcxAKJkRZd3LLn+KL6pfwZx4a9lA",
+        "/desktop/relay.js?v=94": "sha384-Zl7s6kxQxu3ZdUgOR2ddLXgLtF10Y4W/Vqv5oaU6huF0qQtvI7tHIg6v6yaO6ZtM",
+        "/desktop/store.js?v=94": "sha384-JMhuWMmFcrBE2lZDTklpvPF5xzPRmC8N9BkpFZ/fQCwJMkLnWwny0puUb5zkF37T",
+        "/desktop/sync.js?v=94": "sha384-0sbKcpgLI+oStCpmvd3eFQXHdxA9hPmtsUSDTtIcNB2zLOI6kU5RoTco0wd9dwn8",
+        "/desktop/viewer.js?v=94": "sha384-pv71eTbpiNUdTyLtetuGzNzJxiqsfaok7Vk6lgCA6F1Uo3UaapjYViHeALCX8k6q"
       }
     }
   </script>
-  <script type="module" src="./viewer.js?v=93" integrity="sha384-v7KoNUakt0EUL+iXZrat2AcoW4uPfOcraXVOEqfvnrbzh3H0U0gWYxuZ0xQ+Pe6L"></script>
+  <script type="module" src="./viewer.js?v=94" integrity="sha384-pv71eTbpiNUdTyLtetuGzNzJxiqsfaok7Vk6lgCA6F1Uo3UaapjYViHeALCX8k6q"></script>
 </body>
 </html>
