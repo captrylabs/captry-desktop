@@ -78,8 +78,10 @@
     header .mark { width: 32px; height: 32px; flex: none; }
     header .brand { font-weight: 650; font-size: 20px; text-decoration: none; color: inherit; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
     /* Which version this page is, beside its name, so it can be read before a phone is linked. It leads to how to check it. */
-    header .version { flex: none; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; text-decoration: none; white-space: nowrap; }
-    header .version:hover { color: var(--ink); }
+    /* The pill is as tall as the name's capitals and sits on their line: its top meets their tops and its foot their baseline. Centred on
+       the row it would hang below the letters, so the bottom margin lifts it a pixel; the left one brings it as near as the mark is. */
+    header .version { flex: none; margin: 0 0 2px -4px; padding: 0 6px; border: 1px solid color-mix(in srgb, var(--muted) 38%, transparent); border-radius: 999px; color: var(--muted); font-size: 11px; font-weight: 500; line-height: 14px; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; text-decoration: none; white-space: nowrap; transition: color 120ms, border-color 120ms; }
+    header .version:hover { color: var(--ink); border-color: var(--muted); }
     header .where { color: var(--muted); }
     header .spacer { flex: 1; }
 
@@ -1227,20 +1229,20 @@
   <script type="importmap">
     {
       "integrity": {
-        "/desktop/library-format.js?v=94": "sha384-2S2QIC+qEhVVQq//Bb+W4WhNRvpywWRaU1m54yVik8isdId4k68LBEF2dQ5ETPau",
-        "/desktop/library.js?v=94": "sha384-0cGcsO5G6fmrlg6nGLt3Gbe9zmbW48tE+xqoj42I3XZnSz8x6Sm5aZJ+rKNr9ojL",
-        "/desktop/list-lines.js?v=94": "sha384-9L1YWGQUzEnCzOMdojYljwo/NEOXCfS0umS5madoBPSFPC8wDFW4ifwizNhTRFJI",
-        "/desktop/note-editor.js?v=94": "sha384-THN4RMlv5LS7Sa8ctT7tCd2udFj3CpXEuSye0g6twqA4eNp7NddiMW/gA247m2jW",
-        "/desktop/note-markup.js?v=94": "sha384-MCjSsmT5Njp0HDaNbGqSMGvf2Dov63f79vHIOo6+eatQpBmZXTk0eQPZJm4LNgrV",
-        "/desktop/pair.js?v=94": "sha384-FvfnWTzqiC4Ib9AS5ODKAz8nhQcQqvjrrdquRso2V1GMZe377SB+wfPk56mnQ1kv",
-        "/desktop/qr.js?v=94": "sha384-x324SkS85R46f5hvb/mSHEXyqjh9mAAt7/dQYcxAKJkRZd3LLn+KL6pfwZx4a9lA",
-        "/desktop/relay.js?v=94": "sha384-Zl7s6kxQxu3ZdUgOR2ddLXgLtF10Y4W/Vqv5oaU6huF0qQtvI7tHIg6v6yaO6ZtM",
-        "/desktop/store.js?v=94": "sha384-JMhuWMmFcrBE2lZDTklpvPF5xzPRmC8N9BkpFZ/fQCwJMkLnWwny0puUb5zkF37T",
-        "/desktop/sync.js?v=94": "sha384-0sbKcpgLI+oStCpmvd3eFQXHdxA9hPmtsUSDTtIcNB2zLOI6kU5RoTco0wd9dwn8",
-        "/desktop/viewer.js?v=94": "sha384-pv71eTbpiNUdTyLtetuGzNzJxiqsfaok7Vk6lgCA6F1Uo3UaapjYViHeALCX8k6q"
+        "/desktop/library-format.js?v=95": "sha384-2S2QIC+qEhVVQq//Bb+W4WhNRvpywWRaU1m54yVik8isdId4k68LBEF2dQ5ETPau",
+        "/desktop/library.js?v=95": "sha384-0cGcsO5G6fmrlg6nGLt3Gbe9zmbW48tE+xqoj42I3XZnSz8x6Sm5aZJ+rKNr9ojL",
+        "/desktop/list-lines.js?v=95": "sha384-9L1YWGQUzEnCzOMdojYljwo/NEOXCfS0umS5madoBPSFPC8wDFW4ifwizNhTRFJI",
+        "/desktop/note-editor.js?v=95": "sha384-j2AoCerbPKM0n49n+dXmb1TbxxKVRuvZY7CB4+F7ZKA1//LA5gwgFNRlZbaD2UTJ",
+        "/desktop/note-markup.js?v=95": "sha384-MCjSsmT5Njp0HDaNbGqSMGvf2Dov63f79vHIOo6+eatQpBmZXTk0eQPZJm4LNgrV",
+        "/desktop/pair.js?v=95": "sha384-FvfnWTzqiC4Ib9AS5ODKAz8nhQcQqvjrrdquRso2V1GMZe377SB+wfPk56mnQ1kv",
+        "/desktop/qr.js?v=95": "sha384-x324SkS85R46f5hvb/mSHEXyqjh9mAAt7/dQYcxAKJkRZd3LLn+KL6pfwZx4a9lA",
+        "/desktop/relay.js?v=95": "sha384-Zl7s6kxQxu3ZdUgOR2ddLXgLtF10Y4W/Vqv5oaU6huF0qQtvI7tHIg6v6yaO6ZtM",
+        "/desktop/store.js?v=95": "sha384-tNqoq0nVXqHCXXZU8f5h01pqtBBj2aYqp0hVaE1D2r3AnJYlX6yPzNo4NxB7nW8H",
+        "/desktop/sync.js?v=95": "sha384-eLHxMy+0sg4ymTBskVcrJfP8GIvLSQWAF0LA4nBQxp/sgZNU4jYtiYEv/YsUurDF",
+        "/desktop/viewer.js?v=95": "sha384-o1jbWf6qUYCj5Du1b9oLftE5jw/4/uXKXJGcqdhXtWSHr4YnCeOfnxDTafWHRIyb"
       }
     }
   </script>
-  <script type="module" src="./viewer.js?v=94" integrity="sha384-pv71eTbpiNUdTyLtetuGzNzJxiqsfaok7Vk6lgCA6F1Uo3UaapjYViHeALCX8k6q"></script>
+  <script type="module" src="./viewer.js?v=95" integrity="sha384-o1jbWf6qUYCj5Du1b9oLftE5jw/4/uXKXJGcqdhXtWSHr4YnCeOfnxDTafWHRIyb"></script>
 </body>
 </html>
