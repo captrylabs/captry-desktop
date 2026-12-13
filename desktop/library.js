@@ -7,6 +7,9 @@
 /** The places to look, in the order the sidebar shows them. */
 export const PLACES = [
   { id: "captures", label: "Captures" },
+  // Next to Captures, as the phone's tab is. Only for a phone that sends its
+  // lines (data.scratch is then a list), and then even with none.
+  { id: "scratch", label: "Scratch" },
   { id: "pinned", label: "Pinned" },
   { id: "archive", label: "Archive" },
   { id: "private", label: "Private" },
@@ -338,8 +341,12 @@ export function catalog(data, now) {
   const all = data.captures;
   const count = (view) => all.reduce((n, c) => n + (inView(c, view, data, now) ? 1 : 0), 0);
 
-  const places = PLACES.map((p) => ({ view: { kind: p.id }, label: p.label, count: count({ kind: p.id }) }))
-    .filter((p) => p.view.kind === "captures" || p.count > 0);
+  const places = PLACES.map((p) => ({
+    view: { kind: p.id },
+    label: p.label,
+    count: p.id === "scratch" ? liveScratch(data.scratch, now).length : count({ kind: p.id }),
+  }))
+    .filter((p) => p.view.kind === "captures" || (p.view.kind === "scratch" ? Array.isArray(data.scratch) : p.count > 0));
 
   const names = new Map();
   for (const c of all) {
@@ -519,6 +526,7 @@ export function hashToView(hash) {
     case "archive":
     case "private":
     case "sent":
+    case "scratch":
       return { kind };
     case "collection":
       return arg ? { kind, name: arg } : null;
@@ -533,6 +541,74 @@ export function hashToView(hash) {
     default:
       return null;
   }
+}
+
+// --- Scratch -----------------------------------------------------------------
+//
+// ScratchRules.kt and ScratchList.kt, written again for the lines the phone
+// sends whole (DesktopScratch.kt). The page shows them and adds new ones;
+// keeping, clearing and times stay on the phone.
+
+/** ScratchRules.isGone: the lines still on Scratch at [now], newest first. A kept line never goes. */
+export function liveScratch(lines, now) {
+  if (!Array.isArray(lines)) return [];
+  return lines.filter((l) => l.kept || l.expiresAt > now).sort((a, b) => b.createdAt - a.createdAt || b.id - a.id);
+}
+
+/** ScratchRules.matches: the words typed, outer spaces dropped and case ignored, somewhere in the line. */
+export function scratchMatches(text, query) {
+  const wanted = (query ?? "").trim().toLowerCase();
+  return !wanted || String(text ?? "").toLowerCase().includes(wanted);
+}
+
+/**
+ * ScratchList.groups: the day each line was written, here, then the kept ones
+ * at the bottom, since they are not going anywhere. In that order, each
+ * keeping the order its lines came in; an empty one is left out.
+ */
+export function scratchGroups(lines, now) {
+  const day = (ms) => {
+    const d = new Date(ms);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  };
+  const today = day(now);
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const order = ["Today", "Yesterday", "Earlier", "Kept"];
+  const by = new Map(order.map((g) => [g, []]));
+  for (const l of lines) {
+    const written = day(l.createdAt);
+    // A clock set back can leave a line written "tomorrow".
+    const group = l.kept ? "Kept" : written >= today ? "Today" : written === yesterday.getTime() ? "Yesterday" : "Earlier";
+    by.get(group).push(l);
+  }
+  return order.filter((g) => by.get(g).length).map((g) => ({ label: g, lines: by.get(g) }));
+}
+
+/** ScratchRules.timeLeft: how long a line has, counted in calendar days here. */
+export function scratchTimeLeft(line, now) {
+  const day = (ms) => {
+    const d = new Date(ms);
+    d.setHours(0, 0, 0, 0);
+    return d;
+  };
+  // Rounded, since a day across a clock change is not 24 hours.
+  const days = Math.round((day(line.expiresAt) - day(now)) / 86400000);
+  if (days <= 0) return "Clears today";
+  if (days === 1) return "Clears tomorrow";
+  return `${days} days left`;
+}
+
+/**
+ * ScratchRules.clearingSoon: those words only for a line that clears today
+ * or tomorrow; null with longer to go, and for a kept line, which never
+ * clears.
+ */
+export function scratchClearing(line, now) {
+  if (line.kept) return null;
+  const words = scratchTimeLeft(line, now);
+  return words.startsWith("Clears") ? words : null;
 }
 
 export function sameView(a, b) {

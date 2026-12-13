@@ -623,6 +623,26 @@ export async function openCache(key, bytes) {
   }
 }
 
+/**
+ * Scratch's lines as the phone sends them, whole, in a `scratch` change
+ * (DesktopScratch.kt): [{id, text, createdAt, expiresAt, kept?, returnAt?}],
+ * newest first. A line without words or times is left out; anything but an
+ * array is no lines at all.
+ */
+export function decodeScratch(lines) {
+  if (!Array.isArray(lines)) return [];
+  const out = [];
+  for (const o of lines) {
+    const id = Number.isSafeInteger(o?.id) ? o.id : null;
+    const text = str(o?.text);
+    const createdAt = num(o?.createdAt);
+    const expiresAt = num(o?.expiresAt);
+    if (id === null || !text || createdAt === null || expiresAt === null) continue;
+    out.push({ id, text, createdAt, expiresAt, kept: o.kept === true, returnAt: num(o.returnAt) });
+  }
+  return out;
+}
+
 /** Decodes one capture in the shape the phone writes it. */
 export function decodeCapture(json) {
   return decodeManifest({ format: 8, captures: [json] }).captures[0] ?? null;

@@ -10,7 +10,7 @@
 // DOM in it, and keeping in step with the phone in sync.js, likewise. This
 // file is only the page.
 
-import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64 } from "./library-format.js?v=89";
+import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, decodeScratch, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64 } from "./library-format.js?v=90";
 import {
   FILTERS,
   RANGES,
@@ -32,19 +32,26 @@ import {
   searchWords,
   own,
   forgetParsed,
-} from "./library.js?v=89";
-import * as lines from "./list-lines.js?v=89";
-import * as markup from "./note-markup.js?v=89";
-import { noteEditor } from "./note-editor.js?v=89";
-import * as store from "./store.js?v=89";
-import * as relay from "./relay.js?v=89";
-import * as pair from "./pair.js?v=89";
-import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=89";
-import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=89";
+  liveScratch,
+  scratchMatches,
+  scratchGroups,
+  scratchClearing,
+  scratchTimeLeft,
+} from "./library.js?v=90";
+import * as lines from "./list-lines.js?v=90";
+import * as markup from "./note-markup.js?v=90";
+import { noteEditor } from "./note-editor.js?v=90";
+import * as store from "./store.js?v=90";
+import * as relay from "./relay.js?v=90";
+import * as pair from "./pair.js?v=90";
+import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=90";
+import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=90";
 
 const PAGE = 150;
 /** The longest note the phone takes from here (DesktopChanges.MAX_TEXT). */
 const MAX_NOTE = 1_000_000;
+/** The longest line for Scratch the phone takes from here (DesktopScratch.MAX_TEXT). */
+const SCRATCH_MAX = 10_000;
 let lastShownId = null;
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
@@ -52,6 +59,7 @@ const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 // Line icons on a 24 grid, drawn in the text's colour.
 const ICONS = {
   pencil: "M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4",
+  infinity: "M9.8 9.2a4 4 0 1 0 0 5.6A10 10 0 0 0 12 12a10 10 0 0 1 2.2-2.8 4 4 0 1 1 0 5.6A10 10 0 0 1 12 12a10 10 0 0 0-2.2-2.8",
   note: "M6 4h9l3 3v13H6zM9 11h6M9 15h4",
   pin: "M9 4h6l-1 6 3 3v2H7v-2l3-3zM12 15v5",
   archive: "M4 5h16v4H4zM6 9v10h12V9M10 13h4",
@@ -107,7 +115,7 @@ function icon(name, size = 16) {
 }
 
 const TYPE_ICONS = { NOTE: "lines", ARTICLE: "doc", RECEIPT: "receipt", COUPON: "ticket", REMINDER: "bell", TODO: "check", TASK: "check", EVENT: "calendar", PRODUCT: "tag" };
-const PLACE_ICONS = { captures: "inbox", pinned: "pin", archive: "archive", private: "lock" };
+const PLACE_ICONS = { captures: "inbox", scratch: "pencil", pinned: "pin", archive: "archive", private: "lock" };
 
 // The phone's gradients (AccentColor.kt: relayGradientPalette and the order
 // it hands them out in). The phone sends each collection's number with its
@@ -227,6 +235,8 @@ const el = {
   layoutGrid: $("layout-grid"),
   count: $("count"),
   clear: $("clear"),
+  scratchAdd: $("scratch-add"),
+  scratchText: $("scratch-text"),
   list: $("list"),
   more: $("more"),
   detail: $("detail"),
@@ -442,6 +452,8 @@ async function startPairing() {
 
     const captures = [];
     let smartCollections = [];
+    // Scratch's lines, from a phone that sends them; none from one before.
+    let scratch = null;
     let at = Date.now();
     thumbOnly.clear();
     feedFiles.clear();
@@ -459,6 +471,8 @@ async function startPairing() {
         if (change.op === "snapshot") {
           at = change.at ?? at;
           smartCollections = decodeManifest({ format: 8, captures: [], smartCollections: change.smartCollections ?? [] }).smartCollections;
+        } else if (change.op === "scratch") {
+          scratch = decodeScratch(change.lines);
         } else if (change.op === "upsert" && change.capture) {
           const capture = decodeCapture(change.capture);
           if (!capture?.id) continue;
@@ -493,7 +507,7 @@ async function startPairing() {
     const start = pairedStart(parts, at);
     opened = {
       kind: "paired",
-      manifest: { captures, smartCollections },
+      manifest: { captures, smartCollections, ...(scratch ? { scratch } : {}) },
       key,
       relayToken,
       name: `Paired with ${phoneLabel}`,
@@ -674,6 +688,8 @@ function closeOpened() {
   el.toast.hidden = true;
   trashPending.clear();
   pendingEdits.clear();
+  scratchSaved.length = 0;
+  el.scratchText.value = "";
   if (el.lightbox.open) el.lightbox.close();
   lb.items = [];
   el.lbCaption.textContent = "";
@@ -1510,6 +1526,10 @@ const sync = createSync({
     fileUrls.delete(name);
   },
   pictureArrived: lightboxArrived,
+  scratchArrived() {
+    // The phone's list now holds every line it said it added.
+    scratchSaved.length = 0;
+  },
 });
 
 // --- paused ------------------------------------------------------------------------
@@ -1562,8 +1582,11 @@ document.addEventListener("visibilitychange", () => {
 // page saw, never deletes past Trash, never touches private captures, and says
 // how it went in the feed; the page then keeps or puts back what it showed.
 
-/** Edits sent and not yet answered, by change id. */
+/** Edits sent and not yet answered, by change id. A line for Scratch is one with no capture (captureId null). */
 const pendingEdits = new Map();
+
+/** Lines for Scratch the phone said it added, shown until its next list of lines comes. */
+const scratchSaved = [];
 
 /** Whether a rename, note or collection box is open in the capture panel. */
 function editorOpen() {
@@ -2477,6 +2500,11 @@ function settleEdit(result) {
   const edit = pendingEdits.get(result.id);
   if (!edit) return false;
   pendingEdits.delete(result.id);
+  if (edit.captureId === null) {
+    settleScratch(edit, result);
+    updateSync();
+    return true;
+  }
   const conflicts = result.conflicts ?? [];
   const current = opened.manifest.captures.find((x) => x.id === edit.captureId);
   if (result.refused) {
@@ -2512,6 +2540,241 @@ function redraw() {
   const open = byId.get(state.selectedId);
   if (open) renderDetail(open);
 }
+
+// --- Scratch ------------------------------------------------------------------------------
+//
+// The phone's Scratch lines, sent whole whenever they change (DesktopScratch.kt),
+// and a field to add one. A new line goes as an edit with no capture, sealed
+// and answered like any other, and the phone adds it through its own field's
+// path. Keeping, clearing and times stay on the phone. A phone from before
+// sends no lines, and then Scratch is not in the sidebar at all.
+
+/** Sends [raw] to the phone as a new line. True once the relay has it. */
+async function addScratchLine(raw) {
+  const text = raw.trim();
+  if (!opened || !text) return false;
+  if (opened.paused || opened.stale) {
+    toast(opened.stale ? STALE : PAUSED);
+    return false;
+  }
+  // The phone refuses a longer one (DesktopScratch.MAX_TEXT); said here rather than lost there.
+  if (text.length > SCRATCH_MAX) {
+    toast("That line is too long to send.");
+    return false;
+  }
+  const target = opened;
+  const computer = opened.computer ?? null;
+  const change = { format: 1, id: crypto.randomUUID(), at: Date.now(), ops: [{ op: "scratch", text }] };
+  let relayId;
+  try {
+    relayId = await relay.send(opened.relayToken, await sealChange(opened.key, change, undefined, computer));
+  } catch (e) {
+    if (opened !== target) return false;
+    toast(e.message ?? "That line could not be sent.");
+    return false;
+  }
+  if (opened !== target) return false;
+  pendingEdits.set(change.id, { id: change.id, relayId, captureId: null, scratch: text, before: null, ops: change.ops, at: change.at, collected: false, ...(computer ? { g: computer.g } : {}) });
+  // Sealed for the key before a move that came while it was being sent.
+  if (computer && computer !== opened.computer) sync.resendStale();
+  watchDelivery();
+  updateSync();
+  if (state.view.kind === "scratch") refresh({ keepSelection: true });
+  return true;
+}
+
+/** The phone's answer to a line for Scratch: shown until its list has it, or gone with a word why. */
+function settleScratch(edit, result) {
+  if (result.refused) {
+    toast(result.refused === "large" ? "That line is too long to send." : "Your phone did not add that line.");
+    return;
+  }
+  // Its list may have come first: then the line is in it already.
+  if (!(opened.manifest.scratch ?? []).some((l) => l.text === edit.scratch)) {
+    scratchSaved.push({ id: edit.id, text: edit.scratch, at: edit.at });
+  }
+}
+
+/**
+ * What the Scratch view lists: lines still on their way, newest first, then
+ * the phone's own, each with a `key` for the list and the detail.
+ */
+function scratchLines(now) {
+  const waiting = [...pendingEdits.values()]
+    .filter((e) => e.captureId === null)
+    .sort((a, b) => b.at - a.at)
+    .map((e) => ({ key: `wait:${e.id}`, text: e.scratch, createdAt: e.at, waiting: e.collected ? "Your phone is adding this." : "Queued for your phone." }));
+  const saved = scratchSaved.map((s) => ({ key: `wait:${s.id}`, text: s.text, createdAt: s.at, waiting: "Saved to your phone." }));
+  const live = liveScratch(opened.manifest.scratch, now).map((l) => ({ ...l, key: `line:${l.id}` }));
+  return [...waiting, ...saved.reverse(), ...live];
+}
+
+function scratchLineFor(key) {
+  if (!opened || !key) return null;
+  return scratchLines(Date.now()).find((l) => l.key === key) ?? null;
+}
+
+/** The words searched for, marked as the phone marks them: the whole query, as typed. */
+function scratchWords() {
+  const q = state.query.trim().toLowerCase();
+  return q ? [q] : [];
+}
+
+function refreshScratch({ keepSelection = false } = {}) {
+  const now = Date.now();
+  // No captures here: keys and actions for captures find nothing to act on.
+  shown = [];
+  doneFrom = -1;
+  listsTo = 0;
+  rendered = 0;
+  picked.clear();
+  const list = scratchLines(now).filter((l) => scratchMatches(l.text, state.query));
+
+  el.viewTitle.textContent = viewTitle(state.view, opened.manifest);
+  el.viewDetail.textContent = "";
+  el.viewDetail.hidden = true;
+  filterBadge();
+  const narrowed = !!state.query.trim();
+  el.count.textContent = String(list.length);
+  el.count.title = `${list.length} line${list.length === 1 ? "" : "s"}`;
+  el.clear.hidden = !narrowed;
+  el.count.classList.toggle("filtered", narrowed);
+  el.list.className = "list";
+  el.more.hidden = true;
+
+  const frag = document.createDocumentFragment();
+  for (const group of scratchGroups(list, now)) {
+    frag.append(heading(group.label, group.lines.length));
+    for (const l of group.lines) frag.append(scratchRow(l, now));
+  }
+  el.list.replaceChildren(frag);
+  if (!list.length) {
+    el.list.append(narrowed
+      ? emptyState("search", "Nothing matches", "Try fewer words.", { label: "Clear search", run: () => el.clear.click() })
+      : emptyState("pencil", "Nothing on Scratch", "Jot something. Lines clear after 7 days."));
+  }
+
+  if (keepSelection && list.some((l) => l.key === state.selectedId)) {
+    markSelected();
+    renderLine(list.find((l) => l.key === state.selectedId));
+  } else if (list.length) {
+    selectLine(list[0].key, { scroll: false });
+  } else {
+    state.selectedId = null;
+    el.detail.replaceChildren(emptyState("inbox", "Nothing selected", ""));
+    setTabTitle(null);
+  }
+}
+
+/** The mark in front of a line, as the phone's: clearing soon first, then a time, then kept (ScratchList.mark). */
+function scratchMark(l, now) {
+  if (l.waiting) return "send";
+  if (scratchClearing(l, now)) return "clock";
+  if (l.returnAt) return "bell";
+  if (l.kept) return "infinity";
+  return "pencil";
+}
+
+function scratchRow(l, now) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "row";
+  b.dataset.id = l.key;
+  const tile = document.createElement("span");
+  tile.className = "row-kind";
+  tile.setAttribute("aria-hidden", "true");
+  tile.append(icon(scratchMark(l, now)));
+  const text = document.createElement("div");
+  text.className = "row-text";
+  const title = document.createElement("div");
+  title.className = "row-title";
+  title.append(marked(l.text, scratchWords()));
+  const meta = document.createElement("div");
+  meta.className = "row-meta";
+  meta.textContent = l.waiting
+    ? l.waiting
+    : [shortWhen(l.createdAt), l.returnAt ? reminderWhen(l.returnAt) : "", scratchClearing(l, now) ?? ""].filter(Boolean).join(" · ");
+  text.append(title, meta);
+  b.append(tile, text);
+  b.addEventListener("click", () => selectLine(l.key));
+  return b;
+}
+
+function selectLine(key, { scroll = true } = {}) {
+  const line = scratchLineFor(key);
+  if (!line) return;
+  state.selectedId = key;
+  markSelected();
+  renderLine(line);
+  if (scroll) el.list.querySelector(`[data-id="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest" });
+}
+
+/** A line in the panel: its words, when it was written, and what the phone says of it. */
+function renderLine(l) {
+  const now = Date.now();
+  const d = document.createDocumentFragment();
+  const h = document.createElement("h2");
+  h.append(marked(l.text, scratchWords()));
+  d.append(h);
+  const meta = document.createElement("div");
+  meta.className = "meta-row";
+  const date = document.createElement("span");
+  date.className = "meta-date";
+  date.textContent = when(l.createdAt);
+  meta.append(date);
+  const chip = (label, iconName) => {
+    const node = document.createElement("span");
+    node.className = "meta-chip";
+    node.append(icon(iconName), document.createTextNode(label));
+    meta.append(node);
+  };
+  if (l.returnAt) chip(reminderWhen(l.returnAt), "bell");
+  if (l.kept) chip("Kept", "infinity");
+  else if (!l.waiting) chip(scratchTimeLeft(l, now), "clock");
+  d.append(meta);
+  if (l.waiting) {
+    const p = document.createElement("p");
+    p.className = "waiting";
+    p.textContent = l.waiting;
+    d.append(p);
+  }
+  el.detail.replaceChildren(d);
+  el.detail.scrollTop = 0;
+  setTabTitle(null);
+}
+
+el.scratchAdd.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = el.scratchText.value;
+  if (!text.trim()) return;
+  el.scratchText.value = "";
+  addScratchLine(text).then((sent) => {
+    // Not sent: the words come back to the field rather than being lost.
+    if (!sent && !el.scratchText.value) el.scratchText.value = text;
+  });
+});
+el.scratchText.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.stopPropagation();
+    if (el.scratchText.value) el.scratchText.value = "";
+    else el.scratchText.blur();
+  } else if (event.key === "ArrowDown") {
+    event.preventDefault();
+    focusRow(0);
+  }
+});
+
+// A line whose time is up leaves the list within the minute, as on the phone
+// (ScratchRepository.observeLive), not at the next change from it.
+let scratchLiveCount = -1;
+setInterval(() => {
+  if (!opened || document.visibilityState !== "visible" || !Array.isArray(opened.manifest.scratch)) return;
+  const live = liveScratch(opened.manifest.scratch, Date.now()).length;
+  if (live === scratchLiveCount) return;
+  scratchLiveCount = live;
+  renderNav();
+  if (state.view.kind === "scratch") refresh({ keepSelection: true });
+}, 60_000);
 
 // --- live updates ---------------------------------------------------------------------------
 
@@ -2580,6 +2843,7 @@ async function libraryRecord(target) {
     name: target.name,
     smartCollections: target.manifest.smartCollections,
     captures,
+    ...(Array.isArray(target.manifest.scratch) ? { scratch: target.manifest.scratch } : {}),
     feed: { seq: sync.feed.seq, since: sync.feed.since, n: sync.feed.n, ...(Number.isFinite(sync.feed.refusedFrom) ? { refusedFrom: sync.feed.refusedFrom } : {}), ...(Number.isFinite(sync.feed.heardAt) ? { heardAt: sync.feed.heardAt } : {}) },
     thumbs: [...thumbOnly],
     paused: !!target.paused,
@@ -2617,7 +2881,12 @@ async function openFromCache(saved) {
   for (const name of payload.thumbs ?? []) thumbOnly.add(name);
   opened = {
     kind: "paired",
-    manifest: { captures: payload.captures, smartCollections: payload.smartCollections ?? [] },
+    manifest: {
+      captures: payload.captures,
+      smartCollections: payload.smartCollections ?? [],
+      // Kept only once the phone sent its lines: a library from before has none.
+      ...(Array.isArray(payload.scratch) ? { scratch: decodeScratch(payload.scratch) } : {}),
+    },
     key: saved.key,
     relayToken: saved.relayToken ?? null,
     name: payload.name,
@@ -2977,6 +3246,14 @@ window.addEventListener("hashchange", () => {
 // --- the list --------------------------------------------------------------
 
 function refresh({ keepSelection = false } = {}) {
+  const scratchView = state.view.kind === "scratch";
+  // Scratch has its own field instead of the chips and the list's tools.
+  el.side.classList.toggle("scratch-view", scratchView);
+  el.scratchAdd.hidden = !scratchView;
+  if (scratchView) {
+    refreshScratch({ keepSelection });
+    return;
+  }
   const now = Date.now();
   ({ list: shown, doneFrom, listsTo } = query(opened.manifest, state, now));
 
@@ -3414,6 +3691,7 @@ function focusRow(index) {
   node.focus();
   const c = byId.get(node.dataset.id);
   if (c) select(c);
+  else if (state.view.kind === "scratch") selectLine(node.dataset.id);
 }
 
 // Up and down move through the list, / goes to the search box, and single
@@ -3443,7 +3721,9 @@ document.addEventListener("keydown", (event) => {
   }
   if ((event.key === "n" || event.key === "N") && !typing) {
     event.preventDefault();
-    openCompose();
+    // On Scratch, a new line, as the phone's Scratch has its field for one.
+    if (state.view.kind === "scratch") el.scratchText.focus();
+    else openCompose();
     return;
   }
   if (event.key === "/" && !typing) {
@@ -3475,6 +3755,15 @@ function shortcut(event) {
     return true;
   }
   if (key === "Escape") return clearPicked();
+  // A line on Scratch is read here and copied, nothing more.
+  if (state.view.kind === "scratch") {
+    const line = scratchLineFor(state.selectedId);
+    if ((key === "c" || key === "C") && line) {
+      copyNow(line.text, "Copied the text");
+      return true;
+    }
+    return false;
+  }
   const list = targets();
   if (!list.length) return false;
   // Several picked act together; renaming and notes are for the open one.

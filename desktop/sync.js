@@ -8,10 +8,10 @@
 // that start a look. So all of this runs under node, as library.js does.
 
 import {
-  decodeCapture, feedCounterAfter, feedSeqAfter, feedPlaceBack, snapshotSaysTook, toBase64,
+  decodeCapture, decodeScratch, feedCounterAfter, feedSeqAfter, feedPlaceBack, snapshotSaysTook, toBase64,
   openMoveEnvelope, relayTokenFrom, importContentKey, sealInbox, sealChange,
-} from "./library-format.js?v=89";
-import * as relay from "./relay.js?v=89";
+} from "./library-format.js?v=90";
+import * as relay from "./relay.js?v=90";
 
 /** The feed as a library with no place in it yet starts. */
 const FEED_NONE = () => ({ seq: 0, since: 0, n: null, applied: 0, missing: false, short: true });
@@ -145,7 +145,8 @@ export function fromBase64(text) {
  *    (after the delivery watch settled a sent capture), savedToPhone(count),
  *    pausedChanged(paused), changesLost, unpaired(relayToken),
  *    settleEdit(result), editsOver(capture), editsCollected(stillWaiting),
- *    forgetPictureUrl(name) and pictureArrived(name).
+ *    forgetPictureUrl(name) and pictureArrived(name), and, if it likes,
+ *    scratchArrived() once Scratch's lines have been replaced.
  *
  * For a pairing with its own key (opened().computer) also:
  *  - net.send, and store's updatePlace, dropWrites, sealedRefs, getSealed
@@ -641,6 +642,13 @@ export function createSync(host) {
         if (change.op === "resumed") resendStale().catch(() => {});
       } else if (change.op === "result" && change.id) {
         n += host.settleEdit(change) ? 1 : 0;
+      } else if (change.op === "scratch") {
+        // Scratch's lines, whole (DesktopScratch.kt): what was here goes, so
+        // a line cleared on the phone is gone. Having had one, the page shows
+        // Scratch from now on.
+        opened().manifest.scratch = decodeScratch(change.lines);
+        host.scratchArrived?.();
+        n++;
       } else if (change.op === "took" && Array.isArray(change.ids)) {
         n += tookHere(change.ids);
       } else if (change.op === "files" && Array.isArray(change.files)) {
@@ -939,8 +947,11 @@ export function createSync(host) {
       }
       for (const edit of edits) {
         if (opened() !== target || target.computer !== computer) return;
-        // The same change, under the same id, so its answer settles it.
-        const change = { format: 1, id: edit.id, at: edit.at, capture: edit.captureId, ops: edit.ops };
+        // The same change, under the same id, so its answer settles it. A
+        // line for Scratch names no capture (DesktopScratch.kt).
+        const change = edit.captureId === null
+          ? { format: 1, id: edit.id, at: edit.at, ops: edit.ops }
+          : { format: 1, id: edit.id, at: edit.at, capture: edit.captureId, ops: edit.ops };
         const relayId = await net.send(target.relayToken, await sealChange(target.key, change, undefined, computer));
         if (opened() !== target || target.computer !== computer) return;
         edit.relayId = relayId;
