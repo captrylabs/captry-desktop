@@ -10,7 +10,7 @@
 // DOM in it, and keeping in step with the phone in sync.js, likewise. This
 // file is only the page.
 
-import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, scratchFromChange, scratchToKeep, scratchFromKept, foryouFromChange, foryouToKeep, foryouFromKept, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64, unknownChange, keepUnknown, keptFrom } from "./library-format.js?v=101";
+import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, scratchFromChange, scratchToKeep, scratchFromKept, foryouFromChange, foryouToKeep, foryouFromKept, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64, unknownChange, keepUnknown, keptFrom } from "./library-format.js?v=102";
 import {
   FILTERS,
   RANGES,
@@ -62,15 +62,15 @@ import {
   reminderOp,
   reminderUndo,
   afterReminderOp,
-} from "./library.js?v=101";
-import * as lines from "./list-lines.js?v=101";
-import * as markup from "./note-markup.js?v=101";
-import { noteEditor } from "./note-editor.js?v=101";
-import * as store from "./store.js?v=101";
-import * as relay from "./relay.js?v=101";
-import * as pair from "./pair.js?v=101";
-import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=101";
-import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=101";
+} from "./library.js?v=102";
+import * as lines from "./list-lines.js?v=102";
+import * as markup from "./note-markup.js?v=102";
+import { noteEditor } from "./note-editor.js?v=102";
+import * as store from "./store.js?v=102";
+import * as relay from "./relay.js?v=102";
+import * as pair from "./pair.js?v=102";
+import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=102";
+import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=102";
 
 const PAGE = 150;
 /** The longest note the phone takes from here (DesktopChanges.MAX_TEXT). */
@@ -1480,6 +1480,8 @@ function watchDelivery(delay = DELIVERY_MS) {
         // Offline for a moment: the next look tries again.
       }
     }
+    // The pill's words change as the wait grows (OPEN_PHONE_MS).
+    updateSync();
     watchDelivery();
   }, delay);
 }
@@ -2338,16 +2340,25 @@ function menuButton(label, items) {
   return [b, menu];
 }
 
+/**
+ * How long an edit waits before the page says to open Captry: a phone with
+ * Captry on screen answers in a few seconds, so past this it is asleep or
+ * Captry is not in front, and it looks only once an hour then.
+ */
+const OPEN_PHONE_MS = 15_000;
+
 /** What a capture or a line says while the phone has not answered its edit ([pending]) yet. */
 function waitingNote(pending) {
   const note = document.createElement("p");
   note.className = "waiting";
-  const minutes = (Date.now() - pending.at) / 60_000;
+  const waited = Date.now() - pending.at;
   note.textContent = pending.collected
     ? "Your phone is applying this."
-    : minutes > 3
+    : waited > 3 * 60_000
       ? "Waiting for your phone. Turn on Captry on your computer in Captry > Settings > Network, then open Captry."
-      : "Queued for your phone.";
+      : waited > OPEN_PHONE_MS
+        ? "Open Captry on your phone."
+        : "Queued for your phone.";
   return note;
 }
 
@@ -5034,6 +5045,9 @@ function updateSync() {
   } else if (waiting && now - oldest > 3 * 60_000) {
     [state, short, full, detail] = ["stuck", "Waiting", `${changes} waiting for your phone`,
       "Open Captry on your phone, with Captry on your computer turned on in Settings > Network."];
+  } else if (waiting && now - oldest > OPEN_PHONE_MS) {
+    [state, short, full, detail] = ["saving", "Open Captry", `${changes} waiting for your phone`,
+      "Open Captry on your phone. It takes changes while it is on screen."];
   } else if (waiting) {
     [state, short, full, detail] = ["saving", `${waiting} queued`, `${changes} queued`,
       "Your phone applies them the next time it checks in."];
