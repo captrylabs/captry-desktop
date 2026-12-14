@@ -10,6 +10,8 @@ export const PLACES = [
   // Next to Captures, as the phone's tab is. Only for a phone that sends its
   // lines (data.scratch is then a list), and then even with none.
   { id: "scratch", label: "Scratch" },
+  // After Scratch, as the phone's tabs are. Always there, even with nothing for today.
+  { id: "foryou", label: "For you" },
   { id: "pinned", label: "Pinned" },
   { id: "archive", label: "Archive" },
   { id: "private", label: "Private" },
@@ -336,17 +338,23 @@ export function inView(c, view, data, now) {
   }
 }
 
-/** The sidebar: each place, collection, smart collection and type, with its count. */
-export function catalog(data, now) {
+/**
+ * The sidebar: each place, collection, smart collection and type, with its
+ * count. [linesOf](c) gives a list's lines as list-lines.js reads them, for
+ * For you's count of what is left.
+ */
+export function catalog(data, now, linesOf = () => []) {
   const all = data.captures;
   const count = (view) => all.reduce((n, c) => n + (inView(c, view, data, now) ? 1 : 0), 0);
 
   const places = PLACES.map((p) => ({
     view: { kind: p.id },
     label: p.label,
-    count: p.id === "scratch" ? liveScratch(data.scratch, now).length : count({ kind: p.id }),
+    count: p.id === "scratch"
+      ? liveScratch(data.scratch, now).length
+      : p.id === "foryou" ? forYou(data, now, linesOf).count : count({ kind: p.id }),
   }))
-    .filter((p) => p.view.kind === "captures" || (p.view.kind === "scratch" ? Array.isArray(data.scratch) : p.count > 0));
+    .filter((p) => p.view.kind === "captures" || p.view.kind === "foryou" || (p.view.kind === "scratch" ? Array.isArray(data.scratch) : p.count > 0));
 
   const names = new Map();
   for (const c of all) {
@@ -680,6 +688,7 @@ export function hashToView(hash) {
     case "private":
     case "sent":
     case "scratch":
+    case "foryou":
       return { kind };
     case "collection":
       return arg ? { kind, name: arg } : null;
@@ -958,6 +967,194 @@ export function scratchLink(text) {
     }
   }
   return null;
+}
+
+// --- For you -----------------------------------------------------------------
+//
+// The phone's For you tab, the blocks of it the page has, in its order:
+// reminders missed or due today (its Reminders block, read from the Reminders
+// shelf, ReminderShelf.kt), Scratch lines coming back today (ScratchToday.kt),
+// and the open to-dos of each checklist shown there (ForYouTodos.kt).
+
+/** ForYouTodos.ROW_LIMIT: a checklist's rows before See all takes over. */
+export const FORYOU_ROW_LIMIT = 5;
+
+/** ScratchToday.MAX. */
+export const SCRATCH_TODAY_MAX = 5;
+
+/** The start of the day after [now]'s, here. */
+function tomorrowStart(now) {
+  const d = dayStart(now);
+  d.setDate(d.getDate() + 1);
+  return d.getTime();
+}
+
+/**
+ * ForYouTodos.isToDoName: "To-do", "todo" and "To do" alike, letters and
+ * digits only (Kotlin's isLetterOrDigit: any letter, any decimal digit), any case.
+ */
+export function isToDoName(name) {
+  return String(name ?? "").toLowerCase().replace(/[^\p{L}\p{Nd}]/gu, "") === "todo";
+}
+
+/**
+ * The Reminders block (arrangeReminderShelf's missed + today): each capture
+ * once, under its soonest open reminder ([dueOf]: to come, or gone off and not
+ * yet Done), when that falls today or on a day gone; soonest first, so the
+ * missed ones lead. Private ones never (the shelf leaves them out), archived
+ * ones too (an archived capture's reminder still rings); none sent from here
+ * and not yet on the phone. Each is { capture, due, missed }.
+ */
+export function forYouReminders(captures, now) {
+  const end = tomorrowStart(now);
+  const out = [];
+  for (const c of captures) {
+    if (c.private || c.sent) continue;
+    const due = dueOf(c);
+    if (due && due.at < end) out.push({ capture: c, due, missed: isMissed(due.at, now) });
+  }
+  return out.sort((a, b) => a.due.at - b.due.at);
+}
+
+/**
+ * ScratchToday.pick: the live lines whose time falls on today's date, a time
+ * already past today included, soonest first (the id settling a tie), at most
+ * SCRATCH_TODAY_MAX.
+ */
+export function scratchToday(lines, now) {
+  const start = dayStart(now).getTime();
+  const end = tomorrowStart(now);
+  return liveScratch(lines, now)
+    .filter((l) => l.returnAt != null && l.returnAt >= start && l.returnAt < end)
+    .sort((a, b) => a.returnAt - b.returnAt || a.id - b.id)
+    .slice(0, SCRATCH_TODAY_MAX);
+}
+
+/**
+ * The checklists For you shows, by the page's spelling of their names. The
+ * phone's own choice when it has said (data.foryou.lists, in its order; a
+ * name the page has nothing in is left out), else ForYouTodos.defaultIds: the
+ * checklists whose name isToDoName accepts, by name. A checklist is a
+ * collection the phone says is one, or with anything in it ever ticked.
+ */
+export function forYouListNames(data) {
+  const names = new Map();
+  const checklists = new Set();
+  for (const c of data.captures) {
+    if (c.private) continue;
+    for (const m of c.collections) {
+      const key = m.name.toLowerCase();
+      if (!names.has(key)) names.set(key, m.name);
+      if (m.checklist || m.checked) checklists.add(key);
+    }
+  }
+  const chosen = data.foryou?.lists;
+  if (Array.isArray(chosen)) return chosen.map((n) => names.get(String(n).toLowerCase())).filter(Boolean);
+  return [...checklists].map((key) => names.get(key)).filter(isToDoName)
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+}
+
+/**
+ * One checklist's block (ForYouTodos.block): its open rows in the order its
+ * page lists them ([checklistLayout], newest first going in, as the page's own
+ * default), Today, Upcoming and Anytime, each with its lists above its items;
+ * a list only while it has a line left to tick. Private ones never, nor one
+ * sent from here and not yet on the phone. { name, left, rows }, every open
+ * row in rows; left counts them all.
+ */
+export function forYouTodos(data, name, now, linesOf) {
+  const key = name.toLowerCase();
+  const here = (c) => c.collections.find((m) => m.name.toLowerCase() === key);
+  const members = sortCaptures(data.captures.filter((c) => !c.private && !c.sent && here(c)), "newest");
+  const page = checklistLayout(members, name, now);
+  const open = (page.doneFrom < 0 ? page.list : page.list.slice(0, page.doneFrom))
+    .filter((c) => !here(c).list || linesOf(c).some((l) => !l.checked));
+  return { name, left: open.length, rows: open };
+}
+
+/**
+ * For you as the page shows it: { count, reminders, missed, scratch, lists }.
+ * Scratch only for a phone that sends its lines. A block with nothing in it is
+ * left out. [query] narrows the rows each block shows, as each row's own
+ * place searches; a checklist then shows at most FORYOU_ROW_LIMIT. The count
+ * (the sidebar's) is never narrowed: reminders and Scratch lines shown, and
+ * every to-do left.
+ */
+export function forYou(data, now, linesOf = () => [], query = "") {
+  const reminders = forYouReminders(data.captures, now);
+  const scratch = Array.isArray(data.scratch) ? scratchToday(data.scratch, now) : [];
+  const lists = forYouListNames(data).map((name) => forYouTodos(data, name, now, linesOf)).filter((b) => b.left > 0);
+  const count = reminders.length + scratch.length + lists.reduce((n, b) => n + b.left, 0);
+  const shownReminders = reminders.filter((r) => matchesWords(r.capture, query));
+  return {
+    count,
+    reminders: shownReminders,
+    // The block's line, as the phone has it: "Missed and due today", or "Due today".
+    missed: shownReminders.some((r) => r.missed),
+    scratch: scratch.filter((l) => scratchMatches(l.text, query)),
+    lists: lists
+      .map((b) => ({ ...b, rows: b.rows.filter((c) => matchesWords(c, query)).slice(0, FORYOU_ROW_LIMIT) }))
+      .filter((b) => b.rows.length),
+  };
+}
+
+// --- For you's reminders, changed from here ------------------------------------
+//
+// A phone whose `foryou` says `edits` takes Done and Snooze of a capture's
+// reminder, named by its time, in a capture's change ({op: "done", at},
+// {op: "snooze", at, to}), and their Undo ({op: "reopen", undo: the change's
+// id}), as the check op's Undo names its change.
+
+/** ReminderSnooze's choices, as the phone's menu words them. Pick a time is the page's time form. */
+export const SNOOZE_CHOICES = [
+  { id: "hour", label: "In 1 hour" },
+  { id: "morning", label: "Tomorrow morning" },
+];
+
+/** ReminderSnooze.triggerAt: an hour from [now], or nine in the morning of the next calendar day, even early today. */
+export function snoozeTime(choice, now) {
+  if (choice === "hour") return now + 3_600_000;
+  const d = dayStart(now);
+  d.setDate(d.getDate() + 1);
+  d.setHours(9, 0, 0, 0);
+  return d.getTime();
+}
+
+/**
+ * The op for Done ("done", { at }) or Snooze ("snooze", { at, to }) of the
+ * reminder at [at], or null when there is none to send: a time is a whole
+ * number, and a snooze goes to a time to come.
+ */
+export function reminderOp(what, { at, to } = {}, now = Date.now()) {
+  if (!Number.isSafeInteger(at)) return null;
+  if (what === "done") return { op: "done", at };
+  if (what === "snooze" && Number.isSafeInteger(to) && to > now && to !== at) return { op: "snooze", at, to };
+  return null;
+}
+
+/** The Undo of a done or a snooze sent in the change [changeId]: that change, named. */
+export function reminderUndo(changeId) {
+  return changeId ? { op: "reopen", undo: changeId } : null;
+}
+
+/**
+ * [c]'s reminders once [op] (done or snooze) is applied, as the phone will
+ * send them, as new lists: { reminders, fired }. Done takes the one at its
+ * time away (a repeating one's next comes from the phone); Snooze moves it to
+ * come at its new time, its repeat kept. Applied again to a copy the phone
+ * already changed, it changes nothing more.
+ */
+export function afterReminderOp(c, op) {
+  const all = [...(c.reminders ?? []), ...(c.fired ?? [])];
+  let reminders = (c.reminders ?? []).filter((r) => r.at !== op.at);
+  const fired = (c.fired ?? []).filter((r) => r.at !== op.at);
+  if (op.op === "snooze") {
+    const was = all.find((r) => r.at === op.at);
+    if (was) {
+      reminders = reminders.filter((r) => r.at !== op.to).concat({ at: op.to, repeat: was.repeat ?? null }).sort((a, b) => a.at - b.at);
+    }
+  }
+  return { reminders, fired };
 }
 
 /**

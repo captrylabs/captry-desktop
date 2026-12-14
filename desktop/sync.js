@@ -8,10 +8,10 @@
 // that start a look. So all of this runs under node, as library.js does.
 
 import {
-  decodeCapture, scratchFromChange, feedCounterAfter, feedSeqAfter, feedPlaceBack, snapshotSaysTook, toBase64,
+  decodeCapture, scratchFromChange, foryouFromChange, feedCounterAfter, feedSeqAfter, feedPlaceBack, snapshotSaysTook, toBase64,
   openMoveEnvelope, relayTokenFrom, importContentKey, sealInbox, sealChange, unknownChange, keepUnknown, splitKept,
-} from "./library-format.js?v=100";
-import * as relay from "./relay.js?v=100";
+} from "./library-format.js?v=101";
+import * as relay from "./relay.js?v=101";
 
 /** The feed as a library with no place in it yet starts. */
 const FEED_NONE = () => ({ seq: 0, since: 0, n: null, applied: 0, missing: false, short: true });
@@ -669,6 +669,11 @@ export function createSync(host) {
         delete manifest.scratchEdits;
         Object.assign(manifest, scratchFromChange(change));
         host.scratchArrived?.();
+        n++;
+      } else if (change.op === "foryou") {
+        // For you's checklists and whether the phone takes Done and Snooze
+        // from here, whole: each one replaces the last.
+        Object.assign(opened().manifest, foryouFromChange(change));
         n++;
       } else if (change.op === "took" && Array.isArray(change.ids)) {
         n += tookHere(change.ids);

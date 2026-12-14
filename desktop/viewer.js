@@ -10,7 +10,7 @@
 // DOM in it, and keeping in step with the phone in sync.js, likewise. This
 // file is only the page.
 
-import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, scratchFromChange, scratchToKeep, scratchFromKept, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64, unknownChange, keepUnknown, keptFrom } from "./library-format.js?v=100";
+import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, scratchFromChange, scratchToKeep, scratchFromKept, foryouFromChange, foryouToKeep, foryouFromKept, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64, unknownChange, keepUnknown, keptFrom } from "./library-format.js?v=101";
 import {
   FILTERS,
   RANGES,
@@ -56,15 +56,21 @@ import {
   checklistLayout,
   checklistCounts,
   checklistSummary,
-} from "./library.js?v=100";
-import * as lines from "./list-lines.js?v=100";
-import * as markup from "./note-markup.js?v=100";
-import { noteEditor } from "./note-editor.js?v=100";
-import * as store from "./store.js?v=100";
-import * as relay from "./relay.js?v=100";
-import * as pair from "./pair.js?v=100";
-import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=100";
-import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=100";
+  forYou,
+  SNOOZE_CHOICES,
+  snoozeTime,
+  reminderOp,
+  reminderUndo,
+  afterReminderOp,
+} from "./library.js?v=101";
+import * as lines from "./list-lines.js?v=101";
+import * as markup from "./note-markup.js?v=101";
+import { noteEditor } from "./note-editor.js?v=101";
+import * as store from "./store.js?v=101";
+import * as relay from "./relay.js?v=101";
+import * as pair from "./pair.js?v=101";
+import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=101";
+import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=101";
 
 const PAGE = 150;
 /** The longest note the phone takes from here (DesktopChanges.MAX_TEXT). */
@@ -123,6 +129,9 @@ const ICONS = {
   tableRows: "M4 5h16v14H4zM4 12h16",
   tableColumns: "M4 5h16v14H4zM12 5v14",
   chevron: "M9 6l6 6-6 6",
+  // The phone's For you tab (ic_tab_for_you, from Tabler Icons, MIT) and its Snooze.
+  sparkles: "M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2-2a2 2 0 0 1-2-2a2 2 0 0 1-2 2zM16 6a2 2 0 0 1 2 2a2 2 0 0 1 2-2a2 2 0 0 1-2-2a2 2 0 0 1-2 2zM9 18a6 6 0 0 1 6-6a6 6 0 0 1-6-6a6 6 0 0 1-6 6a6 6 0 0 1 6 6z",
+  snooze: "M5 13a7 7 0 1 0 14 0a7 7 0 1 0-14 0M10 11h4l-4 4h4M7 4L4.25 6M17 4l2.75 2",
 };
 
 /** An icon as an element. The paths are fixed strings above, never data. */
@@ -134,7 +143,7 @@ function icon(name, size = 16) {
 }
 
 const TYPE_ICONS = { NOTE: "lines", ARTICLE: "doc", RECEIPT: "receipt", COUPON: "ticket", REMINDER: "bell", TODO: "check", TASK: "check", EVENT: "calendar", PRODUCT: "tag" };
-const PLACE_ICONS = { captures: "inbox", scratch: "pencil", pinned: "pin", archive: "archive", private: "lock" };
+const PLACE_ICONS = { captures: "inbox", scratch: "pencil", foryou: "sparkles", pinned: "pin", archive: "archive", private: "lock" };
 
 // The phone's gradients (AccentColor.kt: relayGradientPalette and the order
 // it hands them out in). The phone sends each collection's number with its
@@ -479,6 +488,8 @@ async function startPairing() {
     // Scratch's lines, and whether the phone takes edits to them, from a
     // phone that sends them; none from one before.
     let scratch = {};
+    // For you's checklists and edits, from a phone that says; none from one before.
+    let foryou = {};
     // Changes this release does not know yet, kept for one that does (sync.js applyKept).
     let keptChanges = [];
     let at = Date.now();
@@ -502,6 +513,8 @@ async function startPairing() {
           smartCollections = decodeManifest({ format: 8, captures: [], smartCollections: change.smartCollections ?? [] }).smartCollections;
         } else if (change.op === "scratch") {
           scratch = scratchFromChange(change);
+        } else if (change.op === "foryou") {
+          foryou = foryouFromChange(change);
         } else if (change.op === "upsert" && change.capture) {
           const capture = decodeCapture(change.capture);
           if (!capture?.id) continue;
@@ -536,7 +549,7 @@ async function startPairing() {
     const start = pairedStart(parts, at);
     opened = {
       kind: "paired",
-      manifest: { captures, smartCollections, ...scratch },
+      manifest: { captures, smartCollections, ...scratch, ...foryou },
       key,
       relayToken,
       name: `Paired with ${phoneLabel}`,
@@ -1907,11 +1920,17 @@ function timeForm({ onSet, once = false, start = null }) {
   at.focus();
 }
 
-/** [c]'s place in the collection on view when it is kept there as a list, else null. */
-function listHere(c) {
-  if (state.view.kind !== "collection") return null;
-  return c.collections.find((m) => m.list && m.name.toLowerCase() === state.view.name.toLowerCase()) ?? null;
+/**
+ * [c]'s place in the collection [name] (the one on view, unless For you
+ * names its block's) when it is kept there as a list, else null.
+ */
+function listHere(c, name = state.view.kind === "collection" ? state.view.name : null) {
+  if (!name) return null;
+  return c.collections.find((m) => m.list && m.name.toLowerCase() === name.toLowerCase()) ?? null;
 }
+
+/** A list's lines, as list-lines.js reads them from its note. */
+const linesOfList = (c) => lines.listLines(c.note);
 
 /** "5 of 12 left", the way a list says how it stands. */
 function listCount(c) {
@@ -2402,8 +2421,15 @@ function openEditor(c, field) {
   input.focus();
 }
 
-/** True once the relay has taken the change. */
-async function sendChange(c, ops, { quiet = false, undo = false, redrawNow = false } = {}) {
+/**
+ * A capture's reminders as they were before a Done or a Snooze sent from For
+ * you, by that change's id: what its Undo (reopen) shows until the phone
+ * sends the capture again. Kept while the page is.
+ */
+const reopenBefore = new Map();
+
+/** True once the relay has taken the change. [message] says it in place of "Queued for your phone". */
+async function sendChange(c, ops, { quiet = false, undo = false, redrawNow = false, message = null } = {}) {
   if (!opened) return false;
   if (opened.paused || opened.stale) {
     toast(opened.stale ? STALE : PAUSED);
@@ -2412,6 +2438,7 @@ async function sendChange(c, ops, { quiet = false, undo = false, redrawNow = fal
   const target = opened;
   const change = { format: 1, id: crypto.randomUUID(), at: Date.now(), capture: c.id, ops };
   const before = snapshotCapture(c);
+  if (ops.some((o) => o.op === "done" || o.op === "snooze")) reopenBefore.set(change.id, { reminders: before.reminders, fired: before.fired });
   const trashing = ops.some((o) => o.op === "trash");
   // Shown at once, before the relay has it: put back if it cannot be sent,
   // or if the phone says otherwise.
@@ -2430,6 +2457,7 @@ async function sendChange(c, ops, { quiet = false, undo = false, redrawNow = fal
   } catch (e) {
     // The library was closed meanwhile: nothing of it to put back or say.
     if (opened !== target) return false;
+    reopenBefore.delete(change.id);
     Object.assign(c, before);
     delete c.pendingEdit;
     c._hay = undefined;
@@ -2446,7 +2474,7 @@ async function sendChange(c, ops, { quiet = false, undo = false, redrawNow = fal
   updateSync();
   if (quiet) return true;
   const back = undo ? null : inverseOps(ops, before, change.id);
-  toast(undo ? "Undone" : "Queued for your phone", back ? { label: "Undo", run: () => sendChange(c, back, { undo: true }) } : null);
+  toast(undo ? "Undone" : message ?? "Queued for your phone", back ? { label: "Undo", run: () => sendChange(c, back, { undo: true }) } : null);
   return true;
 }
 
@@ -2466,6 +2494,8 @@ function applyOpsHere(c, ops) {
     }
     if (o.op === "remind") c.reminders = [...(c.reminders ?? []), { at: o.at, repeat: o.repeat ?? null }].sort((a, b) => a.at - b.at);
     if (o.op === "unremind") c.reminders = (c.reminders ?? []).filter((r) => r.at !== o.at);
+    if (o.op === "done" || o.op === "snooze") Object.assign(c, afterReminderOp(c, o));
+    if (o.op === "reopen" && reopenBefore.has(o.undo)) Object.assign(c, reopenBefore.get(o.undo));
     if (o.op === "line") c.note = lines.tickLine(c.note, o.index, o.text, o.value) ?? c.note;
     if (o.op === "addline") {
       const count = lines.listLines(c.note).length;
@@ -2511,6 +2541,13 @@ function inverseOps(ops, before, changeId = null) {
     if (o.op === "unremind") {
       const was = (before?.reminders ?? []).find((r) => r.at === o.at);
       back.push({ op: "remind", at: o.at, ...(was?.repeat ? { repeat: was.repeat } : {}) });
+      continue;
+    }
+    if (o.op === "done" || o.op === "snooze") {
+      // The change named, as a tick's Undo names it: the phone puts back what it did.
+      const reopen = reminderUndo(changeId);
+      if (!reopen) return null;
+      back.push(reopen);
       continue;
     }
     if (o.op === "addline") {
@@ -2611,7 +2648,12 @@ function settleEdit(result) {
   }
   const conflicts = result.conflicts ?? [];
   const current = opened.manifest.captures.find((x) => x.id === edit.captureId);
-  if (result.refused) {
+  // Done, Snooze and their Undo that the phone passed over (nothing at that
+  // time any more) come back with an empty `applied`, not a refusal: the row
+  // comes back all the same.
+  const passedOver = Array.isArray(result.applied) && !result.applied.length &&
+    edit.ops.length > 0 && edit.ops.every((o) => o.op === "done" || o.op === "snooze" || o.op === "reopen");
+  if (result.refused || passedOver) {
     // Nothing applied: back to how it was before the edit.
     if (!current) opened.manifest.captures.push(edit.before);
     else Object.assign(current, edit.before);
@@ -2856,6 +2898,12 @@ function scratchRow(l, now) {
 
 /** A click on a line: Ctrl or Cmd adds or removes it, Shift takes a range, as for captures. */
 function onPickLine(l, event) {
+  // On For you a line is opened, never picked: what is picked there is captures.
+  if (state.view.kind === "foryou") {
+    picked.clear();
+    selectLine(l.key);
+    return;
+  }
   if (lineEditable(l) && event.shiftKey && state.selectedId) {
     const keys = scratchShown.map((x) => x.key);
     const from = keys.indexOf(state.selectedId);
@@ -3275,7 +3323,8 @@ async function sendScratch(ops, message, { undo = false, before = [], refocus = 
 function redrawScratch(refocus = false) {
   if (!opened) return;
   renderNav();
-  if (state.view.kind !== "scratch") return;
+  // For you lists Scratch's lines coming back today.
+  if (state.view.kind !== "scratch" && state.view.kind !== "foryou") return;
   refresh({ keepSelection: true });
   if (refocus && !editorOpen()) focusOpenLine();
 }
@@ -3320,6 +3369,22 @@ setInterval(() => {
   scratchLiveCount = live;
   renderNav();
   if (state.view.kind === "scratch") refresh({ keepSelection: true });
+}, 60_000);
+
+// For you moves with the clock, as the phone's does each minute: a reminder
+// due today is missed after midnight, a line's time comes round. Drawn again
+// only when what it shows has changed, and not under someone typing.
+let forYouCount = -1;
+setInterval(() => {
+  if (!opened || document.visibilityState !== "visible") return;
+  const now = Date.now();
+  const page = forYouNow(now);
+  if (page.count !== forYouCount) {
+    forYouCount = page.count;
+    renderNav();
+  }
+  if (state.view.kind !== "foryou" || editorOpen() || forYouSignature(page, now) === forYouDrawn) return;
+  refresh({ keepSelection: true });
 }, 60_000);
 
 // --- live updates ---------------------------------------------------------------------------
@@ -3390,6 +3455,7 @@ async function libraryRecord(target) {
     smartCollections: target.manifest.smartCollections,
     captures,
     ...scratchToKeep(target.manifest),
+    ...foryouToKeep(target.manifest),
     feed: { seq: sync.feed.seq, since: sync.feed.since, n: sync.feed.n, ...(Number.isFinite(sync.feed.refusedFrom) ? { refusedFrom: sync.feed.refusedFrom } : {}), ...(Number.isFinite(sync.feed.heardAt) ? { heardAt: sync.feed.heardAt } : {}) },
     thumbs: [...thumbOnly],
     paused: !!target.paused,
@@ -3434,6 +3500,8 @@ async function openFromCache(saved) {
       smartCollections: payload.smartCollections ?? [],
       // Kept only once the phone sent its lines: a library from before has none.
       ...scratchFromKept(payload),
+      // Likewise For you's word, only once the phone said it.
+      ...foryouFromKept(payload),
     },
     key: saved.key,
     relayToken: saved.relayToken ?? null,
@@ -3667,7 +3735,7 @@ function renderNav() {
   const now = Date.now();
   // Scratch counted as shown: a line cleared from here is gone from the count at once.
   const manifest = Array.isArray(opened.manifest.scratch) ? { ...opened.manifest, scratch: shownScratch(now) } : opened.manifest;
-  const cat = catalog(manifest, now);
+  const cat = catalog(manifest, now, linesOfList);
   const groups = [
     { heading: null, items: cat.places },
     { heading: "Your collections", items: cat.collections },
@@ -3824,10 +3892,15 @@ function refresh({ keepSelection = false } = {}) {
   const scratchView = state.view.kind === "scratch";
   // Scratch has its own field instead of the chips and the list's tools.
   el.side.classList.toggle("scratch-view", scratchView);
+  el.side.classList.toggle("foryou-view", state.view.kind === "foryou");
   el.scratchAdd.hidden = !scratchView;
   if (!scratchView) el.scratchChips.hidden = true;
   if (scratchView) {
     refreshScratch({ keepSelection });
+    return;
+  }
+  if (state.view.kind === "foryou") {
+    refreshForYou({ keepSelection });
     return;
   }
   const now = Date.now();
@@ -4068,10 +4141,11 @@ function checklistProgress(counts) {
  * One row of a checklist: the round tick over its first slot (a list's mark
  * for a list, which is never done itself), the title, and at the right a
  * list's count and the reminder's time; a list's chevron opens its lines
- * under it. The row itself opens the capture, as any row does.
+ * under it. The row itself opens the capture, as any row does. [name] is
+ * the checklist's: the one on view, or a For you block's.
  */
-function checklistRow(c, done, now) {
-  const asList = !!listHere(c);
+function checklistRow(c, done, now, name = state.view.name) {
+  const asList = !!listHere(c, name);
   const all = asList ? lines.listLines(c.note) : null;
   const line = document.createElement("div");
   line.className = "check-line";
@@ -4112,7 +4186,7 @@ function checklistRow(c, done, now) {
     mark.append(icon("lines", 18));
     line.append(mark);
   } else {
-    const tick = tickButton(c, state.view.name, "check-tick");
+    const tick = tickButton(c, name, "check-tick");
     tick.disabled = !editable(c);
     line.append(tick);
   }
@@ -4187,6 +4261,197 @@ function checklistLines(c, all) {
     ul.append(li);
   }
   return ul;
+}
+
+// --- For you ------------------------------------------------------------------------
+//
+// The phone's For you tab, in its order (library.js forYou): reminders missed
+// or due today, each with Snooze and Done for a phone whose `foryou` says it
+// takes them, Scratch lines coming back today, and the open to-dos of each
+// checklist shown there. Its rows are their places' own rows, so picking,
+// the panel, the keys and the menus work on them as they do there.
+
+/** For you as it was last drawn, for the minute's look at whether the day moved it. */
+let forYouDrawn = "";
+
+/** For you now, with this page's changes to Scratch on top, narrowed by the search. */
+function forYouNow(now = Date.now()) {
+  const manifest = Array.isArray(opened.manifest.scratch) ? { ...opened.manifest, scratch: shownScratch(now) } : opened.manifest;
+  return forYou(manifest, now, linesOfList, state.query);
+}
+
+function forYouSignature(page, now) {
+  return JSON.stringify([
+    new Date(now).toDateString(),
+    page.reminders.map((r) => [r.capture.id, r.due.at, r.missed]),
+    page.scratch.map((l) => l.id),
+    page.lists.map((b) => [b.name, b.left, b.rows.map((c) => c.id)]),
+  ]);
+}
+
+/** Whether Done and Snooze of [c]'s reminder can be sent: the phone's `foryou` says `edits`. */
+function forYouEditable(c) {
+  return (opened?.manifest.foryou?.edits ?? 0) >= 1 && editable(c);
+}
+
+function refreshForYou({ keepSelection = false } = {}) {
+  const now = Date.now();
+  const page = forYouNow(now);
+  forYouDrawn = forYouSignature(page, now);
+  // The captures, once each, in the order shown: what Ctrl+A, Shift-click and
+  // several picked go by. The lines are Scratch's, as on Scratch.
+  const once = new Set();
+  shown = [...page.reminders.map((r) => r.capture), ...page.lists.flatMap((b) => b.rows)]
+    .filter((c) => !once.has(c.id) && once.add(c.id));
+  doneFrom = -1;
+  listsTo = 0;
+  foldedAway = 0;
+  checklist = null;
+  rendered = shown.length;
+  scratchShown = page.scratch.map((l) => ({ ...l, key: `line:${l.id}` }));
+
+  el.viewTitle.textContent = viewTitle(state.view, opened.manifest);
+  el.viewDetail.textContent = "";
+  el.viewDetail.hidden = true;
+  filterBadge();
+  const searched = !!state.query.trim();
+  const rows = page.reminders.length + page.scratch.length + page.lists.reduce((n, b) => n + b.rows.length, 0);
+  el.count.textContent = String(rows);
+  el.count.title = `${rows} shown`;
+  el.clear.hidden = !searched;
+  el.count.classList.toggle("filtered", searched);
+  el.list.className = "list";
+  el.more.hidden = true;
+
+  const frag = document.createDocumentFragment();
+  if (page.reminders.length) {
+    frag.append(heading("Reminders", page.missed ? "Missed and due today" : "Due today"));
+    for (const r of page.reminders) frag.append(reminderRow(r, now));
+  }
+  if (page.scratch.length) {
+    frag.append(seeAll(heading("Scratch today", page.scratch.length === 1 ? "1 line" : `${page.scratch.length} lines`), "Scratch", { kind: "scratch" }));
+    for (const l of scratchShown) frag.append(scratchRow(l, now));
+  }
+  for (const b of page.lists) {
+    frag.append(seeAll(heading(b.name, `${b.left} left`), b.name, { kind: "collection", name: b.name }));
+    for (const c of b.rows) frag.append(checklistRow(c, false, now, b.name));
+  }
+  el.list.replaceChildren(frag);
+  if (!rows) {
+    el.list.append(searched
+      ? emptyState("search", "Nothing matches", "Try fewer words.", { label: "Clear search", run: () => el.clear.click() })
+      : emptyState("sparkles", "Nothing for today", "Reminders, Scratch lines and to-dos for today show up here."));
+  }
+
+  const visible = new Set(shown.map((c) => c.id));
+  for (const id of [...picked]) if (!visible.has(id)) picked.delete(id);
+  const line = scratchShown.find((l) => l.key === state.selectedId);
+  if (keepSelection && line) {
+    markSelected();
+    // Not under someone editing the line or setting its time: drawn again when they finish.
+    if (!editorOpen()) renderLine(scratchLineFor(line.key) ?? line);
+  } else if (keepSelection && visible.has(state.selectedId)) {
+    markSelected();
+    remark(el.detail, searchWords(state.query));
+  } else {
+    const first = el.list.querySelector("[data-id]");
+    const c = first && byId.get(first.dataset.id);
+    if (c) select(c, { scroll: false });
+    else if (first) selectLine(first.dataset.id, { scroll: false });
+    else {
+      state.selectedId = null;
+      el.detail.replaceChildren(emptyState("inbox", "Nothing selected", ""));
+      setTabTitle(null);
+    }
+  }
+}
+
+/** A block's heading with See all, to the place [view] it is the first few of. */
+function seeAll(h, name, view) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "heading-link";
+  b.textContent = "See all";
+  b.setAttribute("aria-label", `See all in ${name}`);
+  b.addEventListener("click", () => go(view));
+  h.append(b);
+  return h;
+}
+
+/**
+ * A capture's row in Reminders: its usual row, with the reminder's time as
+ * the panel words one gone off ("Missed · …", "Went off at …") or the time it
+ * is due today, and Snooze and Done where the phone takes them.
+ */
+function reminderRow({ capture: c, due, missed }, now) {
+  const box = document.createElement("div");
+  box.className = "due-line";
+  const b = row(c, false);
+  const when = document.createElement("div");
+  when.className = "row-meta row-when" + (missed ? " missed" : "");
+  const repeat = own(REPEAT_WORDS, due.repeat);
+  when.append(icon("bell"), document.createTextNode(`${due.fired || missed ? firedWhen(due.at, now) : reminderClock(due.at)}${repeat ? ` · ${repeat}` : ""}`));
+  b.querySelector(".row-meta").after(when);
+  box.append(b);
+  if (forYouEditable(c)) {
+    box.classList.add("has-actions");
+    const actions = document.createElement("div");
+    actions.className = "due-actions";
+    const action = (label, iconName, run) => {
+      const a = document.createElement("button");
+      a.type = "button";
+      a.className = "due-action";
+      a.title = label;
+      a.setAttribute("aria-label", `${label}: ${titleOf(c)}`);
+      a.append(icon(iconName, 20));
+      a.addEventListener("click", (event) => {
+        event.stopPropagation();
+        run(a);
+      });
+      return a;
+    };
+    const snooze = action("Snooze", "snooze", (a) => snoozeMenu(c, due, a));
+    snooze.setAttribute("aria-haspopup", "menu");
+    actions.append(snooze, action("Done", "check", () => reminderDone(c, due)));
+    box.append(actions);
+  }
+  return box;
+}
+
+/** Done of [c]'s reminder at [due]: gone from Reminders at once, with Undo. */
+function reminderDone(c, due) {
+  const op = reminderOp("done", { at: due.at });
+  if (op) sendChange(c, [op], { message: "Done" });
+}
+
+/** Snooze of [c]'s reminder at [due] to [to]: back in Reminders if that is still today. */
+function reminderSnooze(c, due, to) {
+  const op = reminderOp("snooze", { at: due.at, to }, Date.now());
+  if (!op) {
+    toast("Pick a time that hasn't passed.");
+    return;
+  }
+  sendChange(c, [op], { message: `Snoozed until ${reminderWhen(to)}` });
+}
+
+/** The phone's snooze choices, under [anchor]; Pick a time is the panel's time form. */
+function snoozeMenu(c, due, anchor) {
+  const items = [
+    ...SNOOZE_CHOICES.map((choice) => ({ label: choice.label, icon: "clock", run: () => reminderSnooze(c, due, snoozeTime(choice.id, Date.now())) })),
+    {
+      label: "Pick a time",
+      icon: "calendar",
+      run: () => {
+        if (state.selectedId !== c.id || picked.size) {
+          picked.clear();
+          select(c, { scroll: false });
+        }
+        timeForm({ once: true, onSet: (at) => reminderSnooze(c, due, at) });
+      },
+    },
+  ];
+  const box = anchor.getBoundingClientRect();
+  contextMenu(box.left, box.bottom + 4, items);
 }
 
 function card(c) {
@@ -4272,7 +4537,8 @@ function onPick(c, event) {
  * way a file manager does; X picks just the one it is on.
  */
 function togglePick(c, { seed = false } = {}) {
-  if (seed && picked.size === 0 && state.selectedId && state.selectedId !== c.id) picked.add(state.selectedId);
+  // Only a capture: on For you the open row can be a Scratch line.
+  if (seed && picked.size === 0 && state.selectedId && state.selectedId !== c.id && byId.has(state.selectedId)) picked.add(state.selectedId);
   if (picked.has(c.id)) picked.delete(c.id);
   else picked.add(c.id);
   if (seed) state.selectedId = c.id;
@@ -4335,7 +4601,7 @@ function bulkItems(list, changeable) {
 el.list.addEventListener("contextmenu", (event) => {
   const node = event.target.closest("[data-id]");
   // On Scratch, a line's own menu, only where lines can be changed from here.
-  const line = node && state.view.kind === "scratch" ? scratchLineFor(node.dataset.id) : null;
+  const line = node && (state.view.kind === "scratch" || state.view.kind === "foryou") ? scratchLineFor(node.dataset.id) : null;
   const c = node && !line && byId.get(node.dataset.id);
   if (!c && !lineEditable(line)) return;
   event.preventDefault();
@@ -4494,8 +4760,9 @@ function focusRow(index) {
   if (!node) return;
   node.focus();
   const c = byId.get(node.dataset.id);
-  if (c) select(c);
-  else if (state.view.kind === "scratch") selectLine(node.dataset.id);
+  // On For you a capture can be listed twice: the row moved to keeps the place.
+  if (c) select(c, { scroll: state.view.kind !== "foryou" });
+  else if (state.view.kind === "scratch" || state.view.kind === "foryou") selectLine(node.dataset.id);
 }
 
 // Up and down move through the list, / goes to the search box, and single
@@ -4551,7 +4818,9 @@ document.addEventListener("keydown", (event) => {
   const step = keys[event.key];
   if (!step) return;
   const nodes = [...el.list.querySelectorAll("[data-id]")];
-  const at = nodes.findIndex((n) => n.dataset.id === state.selectedId);
+  // The row with the focus when it is the open one (For you can list a capture twice), else the first.
+  const focused = nodes.indexOf(document.activeElement);
+  const at = focused >= 0 && nodes[focused].dataset.id === state.selectedId ? focused : nodes.findIndex((n) => n.dataset.id === state.selectedId);
   if (step > 0 && at === nodes.length - 1 && !el.more.hidden) renderMore();
   event.preventDefault();
   focusRow(at + step);
@@ -4570,6 +4839,10 @@ function shortcut(event) {
   }
   if (key === "Escape") return clearPicked();
   if (state.view.kind === "scratch") return scratchShortcut(key);
+  // On For you, a Scratch line open takes Scratch's keys, but X: a line is not picked there.
+  if (state.view.kind === "foryou" && !picked.size && scratchLineFor(state.selectedId)) {
+    return key.toLowerCase() === "x" ? false : scratchShortcut(key);
+  }
   const list = targets();
   if (!list.length) return false;
   // Several picked act together; renaming and notes are for the open one.

@@ -303,6 +303,19 @@
     .done-fold svg { align-self: center; }
     .done-fold:hover { color: var(--ink); }
     @media (prefers-reduced-motion: reduce) { .check-chevron svg, .done-fold svg { transition: none; } }
+    /* For you: a block's way to its whole place, and a reminder's time, Snooze and Done on its row. */
+    .heading-link { margin-left: auto; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; cursor: pointer; }
+    .heading-link:hover { text-decoration: underline; }
+    .heading-link:focus-visible, .due-action:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+    .due-line { position: relative; }
+    .due-line.has-actions > .row { padding-right: 84px; }
+    .row-when { display: flex; align-items: center; gap: 4px; }
+    .row-when svg { width: 13px; height: 13px; flex: none; }
+    .row-when.missed { color: var(--warn); }
+    .due-actions { position: absolute; right: 6px; top: 9px; display: flex; gap: 2px; }
+    .due-action { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--muted); cursor: pointer; }
+    .due-action:hover { background: var(--well); color: var(--ink); }
+    .due-action:disabled { cursor: default; opacity: 0.5; }
     /* A list's lines, ticked in place in the detail. */
     .list-panel h3 .list-count { margin-left: auto; font-weight: 600; letter-spacing: 0; text-transform: none; }
     .list-lines { list-style: none; margin: 0 0 8px; padding: 0; }
@@ -608,6 +621,8 @@
     .filter-row { display: flex; align-items: center; gap: 8px; }
     /* Scratch: its field in place of the chips, and no list tools, which are for captures. */
     #side.scratch-view .filter-row, #side.scratch-view .heading-tools { display: none; }
+    /* For you: its blocks in their own order, so no chips, sort or grid either. */
+    #side.foryou-view .filter-row, #side.foryou-view .heading-tools { display: none; }
     /* Scratch's own chips, All, Timed and Kept, each with how many it holds. */
     #scratch-chips { display: flex; flex-wrap: wrap; gap: 5px; }
     .chip-count { font-variant-numeric: tabular-nums; opacity: 0.7; }
@@ -1268,20 +1283,20 @@
   <script type="importmap">
     {
       "integrity": {
-        "/desktop/library-format.js?v=100": "sha384-0bsO3sFjt6pBJx896kIa11GMVfubxBfRKxTbXN/Ah9rMJT6XKJWmUdeU8PFyBuM+",
-        "/desktop/library.js?v=100": "sha384-G/m1rGHvfRLaxRc2yNcUoDtsHsou/XaG7cghuWKejLMX9R1a+z25aUm+MBoo5Xq5",
-        "/desktop/list-lines.js?v=100": "sha384-9L1YWGQUzEnCzOMdojYljwo/NEOXCfS0umS5madoBPSFPC8wDFW4ifwizNhTRFJI",
-        "/desktop/note-editor.js?v=100": "sha384-cGyHWYuJv/7Ve+4T4BXOfs7I0ZRu27sAkQM5OR5KCxEqDU+t8CydJh83pkSB+Cpw",
-        "/desktop/note-markup.js?v=100": "sha384-MCjSsmT5Njp0HDaNbGqSMGvf2Dov63f79vHIOo6+eatQpBmZXTk0eQPZJm4LNgrV",
-        "/desktop/pair.js?v=100": "sha384-FvfnWTzqiC4Ib9AS5ODKAz8nhQcQqvjrrdquRso2V1GMZe377SB+wfPk56mnQ1kv",
-        "/desktop/qr.js?v=100": "sha384-x324SkS85R46f5hvb/mSHEXyqjh9mAAt7/dQYcxAKJkRZd3LLn+KL6pfwZx4a9lA",
-        "/desktop/relay.js?v=100": "sha384-Zl7s6kxQxu3ZdUgOR2ddLXgLtF10Y4W/Vqv5oaU6huF0qQtvI7tHIg6v6yaO6ZtM",
-        "/desktop/store.js?v=100": "sha384-uEqVsVvR8p5o7qQC+9cNM3Nmzi5LfnjVhpDSKMuJKefFWE9OOP3tY3xsGRFpP+I6",
-        "/desktop/sync.js?v=100": "sha384-46S8iWBJvfQIcGQebLtg75ISMhDFXANx3LclAyNF/dESPBDKfDve7Jl0On1YAuvl",
-        "/desktop/viewer.js?v=100": "sha384-gyC0nPQQYUCF29RhmWWmfJg+W578Q6dQLqp1Cx2qpLaajJyHWTWUm0KvOBzc8VZw"
+        "/desktop/library-format.js?v=101": "sha384-idOhhWRVZX+lP4Bc9DmKY3P+6HiPz1iLLLYQqpjoHVj8Ws3J2hIlAWu6/PqT/Jbi",
+        "/desktop/library.js?v=101": "sha384-Uph3DeEzaoaCndXLrqAuKS9bZS8ta6V++F7g8xaEd3yShZC0r9AG7Qn7QPdqG+Fl",
+        "/desktop/list-lines.js?v=101": "sha384-9L1YWGQUzEnCzOMdojYljwo/NEOXCfS0umS5madoBPSFPC8wDFW4ifwizNhTRFJI",
+        "/desktop/note-editor.js?v=101": "sha384-12b30jTENf/gvT7JM9BRR2QHRfxC9qkXTJX2wKeIHepKnWrdK50E1f5B2viHUTRS",
+        "/desktop/note-markup.js?v=101": "sha384-MCjSsmT5Njp0HDaNbGqSMGvf2Dov63f79vHIOo6+eatQpBmZXTk0eQPZJm4LNgrV",
+        "/desktop/pair.js?v=101": "sha384-FvfnWTzqiC4Ib9AS5ODKAz8nhQcQqvjrrdquRso2V1GMZe377SB+wfPk56mnQ1kv",
+        "/desktop/qr.js?v=101": "sha384-x324SkS85R46f5hvb/mSHEXyqjh9mAAt7/dQYcxAKJkRZd3LLn+KL6pfwZx4a9lA",
+        "/desktop/relay.js?v=101": "sha384-Zl7s6kxQxu3ZdUgOR2ddLXgLtF10Y4W/Vqv5oaU6huF0qQtvI7tHIg6v6yaO6ZtM",
+        "/desktop/store.js?v=101": "sha384-e6jtwOAEmzMJIuTPEtc+LsRm8aCDGaycDGNGyp6vLQOgQMVMEMSD4SeAy/s6jN9g",
+        "/desktop/sync.js?v=101": "sha384-qDQRQDa1MI/tAywnIfaffhednlqxAoIvHaJb2HUe/G0kYWmVrm2jIrOMPAS8pKql",
+        "/desktop/viewer.js?v=101": "sha384-whrLME69venjV0FdfIU+kQGM6CuLVcBh5/Eqb5KYiqjVAIXGPgBtUcnWsrei+MYh"
       }
     }
   </script>
-  <script type="module" src="./viewer.js?v=100" integrity="sha384-gyC0nPQQYUCF29RhmWWmfJg+W578Q6dQLqp1Cx2qpLaajJyHWTWUm0KvOBzc8VZw"></script>
+  <script type="module" src="./viewer.js?v=101" integrity="sha384-whrLME69venjV0FdfIU+kQGM6CuLVcBh5/Eqb5KYiqjVAIXGPgBtUcnWsrei+MYh"></script>
 </body>
 </html>

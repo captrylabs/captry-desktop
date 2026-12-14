@@ -676,6 +676,44 @@ export function scratchFromKept(payload) {
   return scratchFromChange({ lines: payload.scratch, edits: payload.scratchEdits });
 }
 
+/** The most checklist names a `foryou` change is read for. */
+export const FORYOU_LISTS_MAX = 100;
+
+/**
+ * What the phone's For you shows, in a `foryou` change: {op: "foryou",
+ * edits: 1, lists: ["To-do", "Chores"]}. `lists` is the checklists shown
+ * there, in its order (each name once, any case; anything but a name left
+ * out, and anything but an array is none); `edits`, a whole number from 1,
+ * says the phone takes Done, Snooze and their Undo from here, else 0. Kept on
+ * the library as `foryou`, replaced by the next one; a library without it is
+ * a phone that has not said.
+ */
+export function foryouFromChange(change) {
+  const lists = [];
+  const seen = new Set();
+  for (const name of Array.isArray(change?.lists) ? change.lists : []) {
+    if (typeof name !== "string" || !name.trim() || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    lists.push(name);
+    if (lists.length === FORYOU_LISTS_MAX) break;
+  }
+  return { foryou: { lists, edits: scratchEditsOf(change?.edits) } };
+}
+
+/** For you's word as the library is saved with it ([manifest]'s), or nothing for a phone that never sent it. */
+export function foryouToKeep(manifest) {
+  const f = manifest?.foryou;
+  if (!f || typeof f !== "object") return {};
+  return foryouFromChange(f);
+}
+
+/** For you's word from a saved library ([payload]), read again as the phone's change is. */
+export function foryouFromKept(payload) {
+  const f = payload?.foryou;
+  if (!f || typeof f !== "object" || Array.isArray(f)) return {};
+  return foryouFromChange(f);
+}
+
 // --- changes this release cannot read yet -----------------------------------------------
 //
 // The page's place in the feed moves past every entry, and the counter `n`
@@ -692,7 +730,7 @@ export function scratchFromKept(payload) {
  */
 export const KNOWN_OPS = Object.freeze([
   "paused", "resumed", "result", "scratch", "took", "files", "delete", "upsert",
-  "claim", "moved", "unpaired", "snapshot",
+  "claim", "moved", "unpaired", "snapshot", "foryou",
 ]);
 
 // Looked up in a Set, never on an object, so "__proto__" or "constructor" is
