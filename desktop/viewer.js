@@ -10,7 +10,7 @@
 // DOM in it, and keeping in step with the phone in sync.js, likewise. This
 // file is only the page.
 
-import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, scratchFromChange, scratchToKeep, scratchFromKept, foryouFromChange, foryouToKeep, foryouFromKept, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64, unknownChange, keepUnknown, keptFrom } from "./library-format.js?v=102";
+import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, scratchFromChange, scratchToKeep, scratchFromKept, foryouFromChange, foryouToKeep, foryouFromKept, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64, unknownChange, keepUnknown, keptFrom } from "./library-format.js?v=103";
 import {
   FILTERS,
   RANGES,
@@ -47,6 +47,7 @@ import {
   scratchFilterCounts,
   scratchLink,
   scratchEdited,
+  scratchOneLine,
   versionOf,
   dueOf,
   dueChip,
@@ -62,15 +63,15 @@ import {
   reminderOp,
   reminderUndo,
   afterReminderOp,
-} from "./library.js?v=102";
-import * as lines from "./list-lines.js?v=102";
-import * as markup from "./note-markup.js?v=102";
-import { noteEditor } from "./note-editor.js?v=102";
-import * as store from "./store.js?v=102";
-import * as relay from "./relay.js?v=102";
-import * as pair from "./pair.js?v=102";
-import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=102";
-import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=102";
+} from "./library.js?v=103";
+import * as lines from "./list-lines.js?v=103";
+import * as markup from "./note-markup.js?v=103";
+import { noteEditor } from "./note-editor.js?v=103";
+import * as store from "./store.js?v=103";
+import * as relay from "./relay.js?v=103";
+import * as pair from "./pair.js?v=103";
+import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=103";
+import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=103";
 
 const PAGE = 150;
 /** The longest note the phone takes from here (DesktopChanges.MAX_TEXT). */
@@ -737,6 +738,7 @@ function closeOpened() {
   scratchSending.clear();
   scratchSettled.length = 0;
   el.scratchText.value = "";
+  fitField(el.scratchText);
   if (el.lightbox.open) el.lightbox.close();
   lb.items = [];
   el.lbCaption.textContent = "";
@@ -2711,7 +2713,7 @@ function redraw() {
 
 /** Sends [raw] to the phone as a new line. True once the relay has it. */
 async function addScratchLine(raw) {
-  const text = raw.trim();
+  const text = scratchEdited(raw);
   if (!opened || !text) return false;
   if (opened.paused || opened.stale) {
     toast(opened.stale ? STALE : PAUSED);
@@ -2882,7 +2884,12 @@ function scratchMark(l, now) {
   return "pencil";
 }
 
-function scratchRow(l, now) {
+/**
+ * A line's row: its words with their breaks, up to three lines, or [oneLine]
+ * its first line only (For you). A line with no break shows on one row, as it
+ * always has (ScratchRules.rowMaxLines).
+ */
+function scratchRow(l, now, { oneLine = false } = {}) {
   const b = document.createElement("button");
   b.type = "button";
   b.className = "row";
@@ -2894,8 +2901,8 @@ function scratchRow(l, now) {
   const text = document.createElement("div");
   text.className = "row-text";
   const title = document.createElement("div");
-  title.className = "row-title";
-  title.append(marked(l.text, scratchWords()));
+  title.className = oneLine || !/[\r\n]/.test(l.text) ? "row-title" : "row-title line-title";
+  title.append(marked(oneLine ? scratchOneLine(l.text) : l.text, scratchWords()));
   const meta = document.createElement("div");
   meta.className = "row-meta";
   meta.textContent = l.waiting
@@ -3008,6 +3015,7 @@ function renderLine(l) {
   const now = Date.now();
   const d = document.createDocumentFragment();
   const h = document.createElement("h2");
+  h.className = "line-text";
   h.append(marked(l.text, scratchWords()));
   d.append(h);
   const meta = document.createElement("div");
@@ -3139,13 +3147,17 @@ function renderScratchBulk() {
   setTabTitle(null);
 }
 
-/** The open line's words as a field in place: Enter or leaving it keeps them, Escape puts them back. */
+/**
+ * The open line's words as a field in place, growing with them: Enter or
+ * leaving it keeps them, Shift+Enter is a new line, Escape puts them back.
+ */
 function editLine(l) {
   if (!lineEditable(l) || el.detail.querySelector(".inline-edit")) return;
   const host = el.detail.querySelector("h2");
   if (!host) return;
-  const input = document.createElement("input");
+  const input = document.createElement("textarea");
   input.className = "inline-edit title-edit";
+  input.rows = 1;
   input.value = l.text;
   input.setAttribute("aria-label", "Line");
   let done = false;
@@ -3173,15 +3185,35 @@ function editLine(l) {
       event.preventDefault();
       event.stopPropagation();
       finish(false, { refocus: true });
-    } else if (event.key === "Enter") {
+    } else if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       finish(true, { refocus: true });
     }
   });
+  input.addEventListener("input", () => fitField(input));
   input.addEventListener("blur", () => finish(true));
   host.replaceChildren(input);
+  fitField(input);
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
+}
+
+/**
+ * A field that starts one line tall grows with its words up to [rows] lines,
+ * then scrolls. Empty, or not on screen, it goes back to its one line.
+ */
+function fitField(field, rows = 6) {
+  field.style.height = "";
+  field.style.overflowY = "";
+  if (!field.value || !field.clientWidth) return;
+  const css = getComputedStyle(field);
+  const edges = parseFloat(css.borderTopWidth) + parseFloat(css.borderBottomWidth);
+  const line = parseFloat(css.lineHeight) || parseFloat(css.fontSize) * 1.2;
+  const most = line * rows + parseFloat(css.paddingTop) + parseFloat(css.paddingBottom) + edges;
+  const wants = field.scrollHeight + edges;
+  if (wants <= field.offsetHeight) return;
+  field.style.height = `${Math.min(wants, most)}px`;
+  if (wants > most) field.style.overflowY = "auto";
 }
 
 /** Remind: the time form captures use, without how often, since a line comes back once. */
@@ -3354,21 +3386,32 @@ el.scratchAdd.addEventListener("submit", (event) => {
   const text = el.scratchText.value;
   if (!text.trim()) return;
   el.scratchText.value = "";
+  fitField(el.scratchText);
   addScratchLine(text).then((sent) => {
     // Not sent: the words come back to the field rather than being lost.
-    if (!sent && !el.scratchText.value) el.scratchText.value = text;
+    if (!sent && !el.scratchText.value) {
+      el.scratchText.value = text;
+      fitField(el.scratchText);
+    }
   });
 });
+// Enter adds the line and Shift+Enter starts a new one in it; Down goes to the list from its last line.
 el.scratchText.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     event.stopPropagation();
-    if (el.scratchText.value) el.scratchText.value = "";
-    else el.scratchText.blur();
-  } else if (event.key === "ArrowDown") {
+    if (el.scratchText.value) {
+      el.scratchText.value = "";
+      fitField(el.scratchText);
+    } else el.scratchText.blur();
+  } else if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    el.scratchAdd.requestSubmit();
+  } else if (event.key === "ArrowDown" && !el.scratchText.value.slice(el.scratchText.selectionEnd).includes("\n")) {
     event.preventDefault();
     focusRow(0);
   }
 });
+el.scratchText.addEventListener("input", () => fitField(el.scratchText));
 
 // A line whose time is up leaves the list within the minute, as on the phone
 // (ScratchRepository.observeLive), not at the next change from it.
@@ -4341,7 +4384,7 @@ function refreshForYou({ keepSelection = false } = {}) {
   }
   if (page.scratch.length) {
     frag.append(seeAll(heading("Scratch today", page.scratch.length === 1 ? "1 line" : `${page.scratch.length} lines`), "Scratch", { kind: "scratch" }));
-    for (const l of scratchShown) frag.append(scratchRow(l, now));
+    for (const l of scratchShown) frag.append(scratchRow(l, now, { oneLine: true }));
   }
   for (const b of page.lists) {
     frag.append(seeAll(heading(b.name, `${b.left} left`), b.name, { kind: "collection", name: b.name }));

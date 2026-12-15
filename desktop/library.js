@@ -797,9 +797,28 @@ export const SCRATCH_FILTERS = [
   { id: "KEPT", label: "Kept" },
 ];
 
-/** ScratchRules.edited: a break in an edit joins the line up, and nothing left is no edit at all (""). */
+/**
+ * ScratchRules.lineOf: a line's words as they are saved, new or edited. Every
+ * break becomes "\n", spaces at the end of each row go, blank rows at the
+ * start and end go, and a run of blank rows inside is one at most. Nothing
+ * left is no line at all ("").
+ */
 export function scratchEdited(text) {
-  return String(text ?? "").split(/\r\n|\r|\n/).map((s) => s.trim()).filter(Boolean).join(" ");
+  return String(text ?? "")
+    .split(/\r\n|\r|\n/)
+    .map((s) => s.trimEnd())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** ScratchRules.firstLine: a line's words where one line is shown, its first row with words in it, and "…" when more follows. */
+export function scratchOneLine(text) {
+  const parts = String(text ?? "").split(/\r\n|\r|\n/);
+  const at = parts.findIndex((s) => s.trim());
+  if (at < 0) return "";
+  const first = parts[at].trim();
+  return parts.slice(at + 1).some((s) => s.trim()) ? `${first}…` : first;
 }
 
 /** Whole, distinct line ids, in the order given. */
