@@ -10,7 +10,7 @@
 // DOM in it, and keeping in step with the phone in sync.js, likewise. This
 // file is only the page.
 
-import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, scratchFromChange, scratchToKeep, scratchFromKept, foryouFromChange, foryouToKeep, foryouFromKept, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64, unknownChange, keepUnknown, keptFrom } from "./library-format.js?v=103";
+import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, scratchFromChange, scratchToKeep, scratchFromKept, foryouFromChange, foryouToKeep, foryouFromKept, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64, unknownChange, keepUnknown, keptFrom } from "./library-format.js?v=104";
 import {
   FILTERS,
   RANGES,
@@ -63,15 +63,15 @@ import {
   reminderOp,
   reminderUndo,
   afterReminderOp,
-} from "./library.js?v=103";
-import * as lines from "./list-lines.js?v=103";
-import * as markup from "./note-markup.js?v=103";
-import { noteEditor } from "./note-editor.js?v=103";
-import * as store from "./store.js?v=103";
-import * as relay from "./relay.js?v=103";
-import * as pair from "./pair.js?v=103";
-import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=103";
-import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=103";
+} from "./library.js?v=104";
+import * as lines from "./list-lines.js?v=104";
+import * as markup from "./note-markup.js?v=104";
+import { noteEditor } from "./note-editor.js?v=104";
+import * as store from "./store.js?v=104";
+import * as relay from "./relay.js?v=104";
+import * as pair from "./pair.js?v=104";
+import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=104";
+import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=104";
 
 const PAGE = 150;
 /** The longest note the phone takes from here (DesktopChanges.MAX_TEXT). */
@@ -3190,19 +3190,19 @@ function editLine(l) {
       finish(true, { refocus: true });
     }
   });
-  input.addEventListener("input", () => fitField(input));
+  input.addEventListener("input", () => fitField(input, Infinity));
   input.addEventListener("blur", () => finish(true));
   host.replaceChildren(input);
-  fitField(input);
+  fitField(input, Infinity);
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
 }
 
 /**
  * A field that starts one line tall grows with its words up to [rows] lines,
- * then scrolls. Empty, or not on screen, it goes back to its one line.
+ * then scrolls; an open line's field has no such end and its panel scrolls instead. Empty, or not on screen, it goes back to its one line.
  */
-function fitField(field, rows = 6) {
+function fitField(field, rows = 12) {
   field.style.height = "";
   field.style.overflowY = "";
   if (!field.value || !field.clientWidth) return;

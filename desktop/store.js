@@ -13,7 +13,7 @@
 // Every call is wrapped: a private window or blocked storage means the page
 // forgets, not that it breaks.
 
-import { keepsNewer } from "./pair.js?v=103";
+import { keepsNewer } from "./pair.js?v=104";
 
 const DB = "captry-desktop";
 // 3 since computer keys: a tab still running the page from before cannot
