@@ -86,8 +86,9 @@ export const WATCHED = ["refresh", "location", "content-security-policy-report-o
  * to what it serves, for its Network Error Logging: a browser that fails to
  * reach the site tells Cloudflare so. That is the one case let through, and
  * only in exactly that form: a single report-to group, cf-nel, whose every
- * endpoint is https on a.nel.cloudflare.com, and a nel that reports to that
- * group. Anything else under either name is still a mismatch.
+ * endpoint is https on a one-letter host of nel.cloudflare.com (a.nel, b.nel:
+ * Cloudflare moves between them), and a nel that reports to that group.
+ * Anything else under either name is still a mismatch.
  */
 export function hostsOwn(name, value) {
   try {
@@ -96,7 +97,7 @@ export function hostsOwn(name, value) {
     if (name !== "report-to" || v.group !== "cf-nel" || !Array.isArray(v.endpoints) || !v.endpoints.length) return false;
     return v.endpoints.every((e) => {
       const url = new URL(e.url);
-      return url.protocol === "https:" && url.hostname === "a.nel.cloudflare.com";
+      return url.protocol === "https:" && /^[a-z]\.nel\.cloudflare\.com$/.test(url.hostname);
     });
   } catch (e) {
     return false;
