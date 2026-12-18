@@ -1074,6 +1074,57 @@ export function forYouListNames(data) {
 }
 
 /**
+ * The phone's To-do list, for putting captures on it: a collection whose name
+ * isToDoName accepts and that is a checklist, as { name }, or null when the
+ * page knows of none. A plain one is not it, on the phone either (ToDoList).
+ * Its names come from the captures'
+ * collections and from the checklists For you shows (data.foryou.lists), there
+ * even with nothing in them. None is made up: the phone makes a name it has
+ * not got a plain collection (DesktopChanges' addToCollection).
+ */
+export function todoList(data) {
+  const found = new Map();
+  const note = (name, checklist) => {
+    if (typeof name !== "string" || !name.trim() || !isToDoName(name)) return;
+    const key = name.toLowerCase();
+    const was = found.get(key);
+    found.set(key, { name: was?.name ?? name, checklist: !!(was?.checklist || checklist) });
+  };
+  for (const c of data?.captures ?? []) for (const m of c.collections ?? []) note(m.name, m.checklist || m.checked);
+  for (const name of Array.isArray(data?.foryou?.lists) ? data.foryou.lists : []) note(name, true);
+  const list = [...found.values()]
+    .filter((l) => l.checklist)
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))[0];
+  return list ? { name: list.name } : null;
+}
+
+/** [c]'s place in the collection named [name], in any case, as the phone matches it. */
+const placeIn = (c, name) => c.collections.find((m) => m.name.toLowerCase() === name.toLowerCase());
+
+/** Whether [c] is still to do on the list named [name]: on it, and not ticked off. */
+export function isToDo(c, name) {
+  const place = placeIn(c, name);
+  return !!place && !place.checked;
+}
+
+/**
+ * To-do for [list]: when every one is still to do on the list named [name],
+ * each is taken off; otherwise those not on it are added, as Pin does for
+ * several, and one ticked off is unticked, being wanted again.
+ * { add, opsFor(c) }, opsFor null for one already as it would be.
+ */
+export function todoToggle(list, name) {
+  const add = !list.every((c) => isToDo(c, name));
+  return {
+    add,
+    opsFor: (c) => {
+      if (isToDo(c, name) === add) return null;
+      return add && placeIn(c, name) ? [{ op: "check", name, value: false }] : [{ op: "collection", name, add }];
+    },
+  };
+}
+
+/**
  * One checklist's block (ForYouTodos.block): its open rows in the order its
  * page lists them ([checklistLayout], newest first going in, as the page's own
  * default), Today, Upcoming and Anytime, each with its lists above its items;

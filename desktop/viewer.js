@@ -10,7 +10,7 @@
 // DOM in it, and keeping in step with the phone in sync.js, likewise. This
 // file is only the page.
 
-import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, scratchFromChange, scratchToKeep, scratchFromKept, foryouFromChange, foryouToKeep, foryouFromKept, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64, unknownChange, keepUnknown, keptFrom } from "./library-format.js?v=104";
+import { sealInbox, INBOX_MAX_BYTES, relayTokenFrom, openFeed, openSnapshotPart, computerKeys, snapshotStatus, snapshotPartFits, snapshotArrived, decodeCapture, scratchFromChange, scratchToKeep, scratchFromKept, foryouFromChange, foryouToKeep, foryouFromKept, sealChange, sealCache, openCache, importContentKey, decodeManifest, toBase64, unknownChange, keepUnknown, keptFrom } from "./library-format.js?v=105";
 import {
   FILTERS,
   RANGES,
@@ -63,15 +63,18 @@ import {
   reminderOp,
   reminderUndo,
   afterReminderOp,
-} from "./library.js?v=104";
-import * as lines from "./list-lines.js?v=104";
-import * as markup from "./note-markup.js?v=104";
-import { noteEditor } from "./note-editor.js?v=104";
-import * as store from "./store.js?v=104";
-import * as relay from "./relay.js?v=104";
-import * as pair from "./pair.js?v=104";
-import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=104";
-import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=104";
+  todoList,
+  isToDo,
+  todoToggle,
+} from "./library.js?v=105";
+import * as lines from "./list-lines.js?v=105";
+import * as markup from "./note-markup.js?v=105";
+import { noteEditor } from "./note-editor.js?v=105";
+import * as store from "./store.js?v=105";
+import * as relay from "./relay.js?v=105";
+import * as pair from "./pair.js?v=105";
+import { qrModules, qrDotsPath, qrFinderPath } from "./qr.js?v=105";
+import { createSync, pairedStart, cachedFeed, storedIsThis, safeMime, fromBase64 } from "./sync.js?v=105";
 
 const PAGE = 150;
 /** The longest note the phone takes from here (DesktopChanges.MAX_TEXT). */
@@ -2141,6 +2144,7 @@ function captureItems(c, { menu = false } = {}) {
       { tool: true, label: c.note ? "Edit note" : "Note", icon: "note", key: "E", run: () => openEditor(c, "note") },
       ...pin,
       { tool: true, label: c.archived ? "Unarchive" : "Archive", icon: "archive", key: "A", run: () => sendChange(c, [{ op: "archive", value: !c.archived }]) },
+      ...todoItems([c]),
       { tool: true, label: "Collection", icon: "folderPlus", key: "L", run: () => openEditor(c, "collection") },
       { tool: true, label: "Remind", icon: "bell", run: () => openReminder(c) },
     );
@@ -2180,6 +2184,34 @@ function toolFrom(it) {
   node.dataset.fold = "";
   node.menuItem = it;
   return node;
+}
+
+/**
+ * To-do for [list], on when all are still to do on it; none when the page knows of no
+ * To-do list, as the phone would make the name a plain collection.
+ */
+function todoItems(list, disabled = false) {
+  const todo = todoList(opened.manifest);
+  if (!todo) return [];
+  const on = list.length > 0 && list.every((c) => isToDo(c, todo.name));
+  return [{ tool: true, disabled, label: on ? `Remove from ${todo.name}` : `Add to ${todo.name}`, short: todo.name, icon: "check", key: "D", on, run: () => toggleTodo(list) }];
+}
+
+/** Puts [list] on the To-do list, or takes them off when all are still to do on it, with Undo. */
+function toggleTodo(list) {
+  const todo = todoList(opened.manifest);
+  list = list.filter(editable);
+  if (!todo || !list.length) return;
+  const { add, opsFor } = todoToggle(list, todo.name);
+  const said = (n) => (add
+    ? (n === 1 ? `Added to ${todo.name}` : `${n} added to ${todo.name}`)
+    : (n === 1 ? `Removed from ${todo.name}` : `${n} removed from ${todo.name}`));
+  if (list.length > 1) {
+    bulkSend(list, opsFor, said);
+    return;
+  }
+  const ops = opsFor(list[0]);
+  if (ops) sendChange(list[0], ops, { message: said(1) });
 }
 
 function pinnedSomewhere(c) {
@@ -4641,6 +4673,7 @@ function bulkItems(list, changeable) {
   return [
     { tool: true, disabled: off, label: allPinned ? "Unpin" : "Pin", icon: "pin", key: "P", run: () => bulkToggle("pin") },
     { tool: true, disabled: off, label: allArchived ? "Unarchive" : "Archive", icon: "archive", key: "A", run: () => bulkToggle("archive") },
+    ...todoItems(changeable, off),
     { tool: true, disabled: off, label: "Collection", icon: "folderPlus", key: "L", run: () => el.detail.querySelector(".bulk form input")?.focus() },
     null,
     { label: "Copy as Markdown", icon: "markdown", key: "M", run: () => copyNow(list.map(markdownOf).join("\n\n---\n\n"), `Copied ${list.length} as Markdown`) },
@@ -4933,6 +4966,12 @@ function shortcut(event) {
       if (one) {
         if (canChange(one)) sendChange(one, [{ op: "archive", value: !one.archived }]);
       } else bulkToggle("archive");
+      return true;
+    case "d":
+      if (!todoList(opened.manifest)) return false;
+      if (one) {
+        if (canChange(one)) toggleTodo([one]);
+      } else toggleTodo(list);
       return true;
     case "Delete":
     case "Backspace":
